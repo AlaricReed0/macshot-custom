@@ -10022,6 +10022,10 @@ class OverlayView: NSView {
             if state == .selected && textEditView == nil && !event.modifierFlags.contains(.command)
                 && !event.modifierFlags.contains(.option) && !event.modifierFlags.contains(.control)
             {
+                if event.keyCode == 99 && !isEditorMode { // F3 -> Pin (大头针固定)
+                    handleToolbarAction(.pin)
+                    return
+                }
                 let action = KeyboardShortcutMatcher.toolCharacters(for: event)
                     .lazy
                     .compactMap { [isEditorMode] in ToolShortcutManager.lookupAction(for: $0, inEditor: isEditorMode) }

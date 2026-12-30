@@ -95,6 +95,7 @@ final class ScrollCaptureController {
     private var guideScrollMonitorLocal: Any?
     private var guideKeyMonitorGlobal: Any?
     private var guideKeyMonitorLocal: Any?
+    private var guideFallbackTimer: Timer?
 
     // Scroll event direction, accumulated until the stitcher decides the axis
     private var scrolledX: CGFloat = 0
@@ -251,6 +252,7 @@ final class ScrollCaptureController {
         activateTargetApp()
 
         removeDirectionGuideMonitors()
+        awaitingDirectionGuide = true
         guideScrollMonitorGlobal = NSEvent.addGlobalMonitorForEvents(matching: .scrollWheel) { [weak self] event in
             self?.handleGuideScrollEvent(event)
         }
@@ -265,10 +267,21 @@ final class ScrollCaptureController {
             if self?.handleGuideKeyEvent(event) == true { return nil }
             return event
         }
+
+        // Fallback: if user didn't nudge within 1.5s, start scrolling downward automatically
+        guideFallbackTimer?.invalidate()
+        guideFallbackTimer = Timer.scheduledTimer(withTimeInterval: 1.5, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, self.isActive, self.awaitingDirectionGuide else { return }
+                self.lockGuidedDirection(axis: self.stitcher?.axis ?? .vertical, sign: -1)
+            }
+        }
     }
 
     private func removeDirectionGuideMonitors() {
         awaitingDirectionGuide = false
+        guideFallbackTimer?.invalidate()
+        guideFallbackTimer = nil
         if let m = guideScrollMonitorGlobal { NSEvent.removeMonitor(m); guideScrollMonitorGlobal = nil }
         if let m = guideScrollMonitorLocal  { NSEvent.removeMonitor(m); guideScrollMonitorLocal  = nil }
         if let m = guideKeyMonitorGlobal { NSEvent.removeMonitor(m); guideKeyMonitorGlobal = nil }
@@ -289,27 +302,32 @@ final class ScrollCaptureController {
 
     @discardableResult
     private func handleGuideKeyEvent(_ event: NSEvent) -> Bool {
-        guard isActive, awaitingDirectionGuide else { return false }
+        guard isActive, autoScrollActive else { return false }
+        let newDir: (ScrollAxis, Int32)?
         switch event.keyCode {
-        case 126: // Up arrow
-            lockGuidedDirection(axis: .vertical, sign: 1)
-            return true
-        case 125: // Down arrow
-            lockGuidedDirection(axis: .vertical, sign: -1)
-            return true
-        case 123: // Left arrow
-            lockGuidedDirection(axis: .horizontal, sign: 1)
-            return true
-        case 124: // Right arrow
-            lockGuidedDirection(axis: .horizontal, sign: -1)
-            return true
-        default:
-            return false
+        case 126: newDir = (.vertical, 1)    // Up
+        case 125: newDir = (.vertical, -1)   // Down
+        case 123: newDir = (.horizontal, 1)  // Left
+        case 124: newDir = (.horizontal, -1) // Right
+        default: newDir = nil
         }
+        guard let (axis, sign) = newDir else { return false }
+        if awaitingDirectionGuide {
+            lockGuidedDirection(axis: axis, sign: sign)
+        } else {
+            autoScrollAxis = axis
+            autoScrollSign = sign
+        }
+        return true
     }
 
     private func lockGuidedDirection(axis: ScrollAxis, sign: Int32) {
-        removeDirectionGuideMonitors()
+        awaitingDirectionGuide = false
+        guideFallbackTimer?.invalidate()
+        guideFallbackTimer = nil
+        // Keep arrow-key monitors alive during auto-scroll so user can steer anytime
+        if let m = guideScrollMonitorGlobal { NSEvent.removeMonitor(m); guideScrollMonitorGlobal = nil }
+        if let m = guideScrollMonitorLocal  { NSEvent.removeMonitor(m); guideScrollMonitorLocal  = nil }
         autoScrollAxis = axis
         autoScrollSign = sign
         startAutoScroll()

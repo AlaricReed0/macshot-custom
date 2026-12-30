@@ -1194,6 +1194,49 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
             stack.setCustomSpacing(20, after: stack.arrangedSubviews.last!)
         }
 
+        // ── Screenshot Shelf ──
+        stack.addArrangedSubview(sectionHeader("截图晾衣架"))
+        stack.setCustomSpacing(10, after: stack.arrangedSubviews.last!)
+
+        shelfTriggerPopup = NSPopUpButton()
+        for mode in ShelfTriggerMode.allCases {
+            shelfTriggerPopup.addItem(withTitle: mode.displayName)
+            shelfTriggerPopup.lastItem?.representedObject = mode.rawValue
+        }
+        if let idx = ShelfTriggerMode.allCases.firstIndex(of: ShelfTriggerMode.current) {
+            shelfTriggerPopup.selectItem(at: idx)
+        }
+        shelfTriggerPopup.target = self
+        shelfTriggerPopup.action = #selector(shelfTriggerModeChanged(_:))
+        stack.addArrangedSubview(labeledRow("触发方式:", controls: [shelfTriggerPopup]))
+
+        shelfWidthSlider = NSSlider(value: Double(ShelfTriggerMode.widthPercent), minValue: 10, maxValue: 80, target: self, action: #selector(shelfWidthChanged(_:)))
+        shelfWidthSlider.isContinuous = true
+        shelfWidthSlider.widthAnchor.constraint(equalToConstant: 160).isActive = true
+        shelfWidthLabel = NSTextField(labelWithString: "\(ShelfTriggerMode.widthPercent)%")
+        shelfWidthLabel.font = .monospacedDigitSystemFont(ofSize: 12, weight: .regular)
+        shelfWidthLabel.textColor = .secondaryLabelColor
+        stack.addArrangedSubview(labeledRow("触发区域长度:", controls: [shelfWidthSlider, shelfWidthLabel]))
+
+        shelfDelayPopup = NSPopUpButton()
+        let delays: [(String, Int)] = [("极速 (0.05 秒)", 50), ("标准 (0.12 秒)", 120), ("防误触 (0.25 秒)", 250)]
+        for (title, ms) in delays {
+            shelfDelayPopup.addItem(withTitle: title)
+            shelfDelayPopup.lastItem?.representedObject = ms
+        }
+        let curDelay = ShelfTriggerMode.delayMs
+        let selectedDelayIdx = delays.enumerated().min(by: { abs($0.element.1 - curDelay) < abs($1.element.1 - curDelay) })?.offset ?? 1
+        shelfDelayPopup.selectItem(at: selectedDelayIdx)
+        shelfDelayPopup.target = self
+        shelfDelayPopup.action = #selector(shelfDelayChanged(_:))
+        stack.addArrangedSubview(labeledRow("悬停延迟:", controls: [shelfDelayPopup]))
+
+        let shelfHint = NSTextField(wrappingLabelWithString: "晾衣架会自动在当前鼠标所在屏幕顶部滑出；主副屏相邻拼缝处不触发侧边，建议使用屏幕外侧边缘、顶部居中或快捷键 ⌘⇧H。")
+        shelfHint.font = .systemFont(ofSize: 11)
+        shelfHint.textColor = .secondaryLabelColor
+        stack.addArrangedSubview(shelfHint)
+        stack.setCustomSpacing(20, after: stack.arrangedSubviews.last!)
+
         // ── Menu Bar Order ──────────────────────────────────
         stack.addArrangedSubview(sectionHeader(L("Menu Bar Order")))
         stack.setCustomSpacing(10, after: stack.arrangedSubviews.last!)
@@ -2069,49 +2112,6 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
         scrollFrozenDetectionCheckbox = NSButton(checkboxWithTitle: L("Detect fixed/sticky headers"),
                                                  target: self, action: #selector(scrollFrozenDetectionChanged(_:)))
         stack.addArrangedSubview(scrollFrozenDetectionCheckbox)
-        stack.setCustomSpacing(20, after: stack.arrangedSubviews.last!)
-
-        // ── Screenshot Shelf ──
-        stack.addArrangedSubview(sectionHeader("截图晾衣架"))
-        stack.setCustomSpacing(10, after: stack.arrangedSubviews.last!)
-
-        shelfTriggerPopup = NSPopUpButton()
-        for mode in ShelfTriggerMode.allCases {
-            shelfTriggerPopup.addItem(withTitle: mode.displayName)
-            shelfTriggerPopup.lastItem?.representedObject = mode.rawValue
-        }
-        if let idx = ShelfTriggerMode.allCases.firstIndex(of: ShelfTriggerMode.current) {
-            shelfTriggerPopup.selectItem(at: idx)
-        }
-        shelfTriggerPopup.target = self
-        shelfTriggerPopup.action = #selector(shelfTriggerModeChanged(_:))
-        stack.addArrangedSubview(labeledRow("触发方式:", controls: [shelfTriggerPopup]))
-
-        shelfWidthSlider = NSSlider(value: Double(ShelfTriggerMode.widthPercent), minValue: 10, maxValue: 80, target: self, action: #selector(shelfWidthChanged(_:)))
-        shelfWidthSlider.isContinuous = true
-        shelfWidthSlider.widthAnchor.constraint(equalToConstant: 160).isActive = true
-        shelfWidthLabel = NSTextField(labelWithString: "\(ShelfTriggerMode.widthPercent)%")
-        shelfWidthLabel.font = .monospacedDigitSystemFont(ofSize: 12, weight: .regular)
-        shelfWidthLabel.textColor = .secondaryLabelColor
-        stack.addArrangedSubview(labeledRow("触发区域长度:", controls: [shelfWidthSlider, shelfWidthLabel]))
-
-        shelfDelayPopup = NSPopUpButton()
-        let delays: [(String, Int)] = [("极速 (0.05 秒)", 50), ("标准 (0.12 秒)", 120), ("防误触 (0.25 秒)", 250)]
-        for (title, ms) in delays {
-            shelfDelayPopup.addItem(withTitle: title)
-            shelfDelayPopup.lastItem?.representedObject = ms
-        }
-        let curDelay = ShelfTriggerMode.delayMs
-        let selectedDelayIdx = delays.enumerated().min(by: { abs($0.element.1 - curDelay) < abs($1.element.1 - curDelay) })?.offset ?? 1
-        shelfDelayPopup.selectItem(at: selectedDelayIdx)
-        shelfDelayPopup.target = self
-        shelfDelayPopup.action = #selector(shelfDelayChanged(_:))
-        stack.addArrangedSubview(labeledRow("悬停延迟:", controls: [shelfDelayPopup]))
-
-        let shelfHint = NSTextField(wrappingLabelWithString: "晾衣架会自动在当前鼠标所在屏幕顶部滑出；主副屏相邻拼缝处不触发侧边，建议使用屏幕外侧边缘、顶部居中或快捷键 ⌘⇧H。")
-        shelfHint.font = .systemFont(ofSize: 11)
-        shelfHint.textColor = .secondaryLabelColor
-        stack.addArrangedSubview(shelfHint)
         stack.setCustomSpacing(20, after: stack.arrangedSubviews.last!)
 
         // Spacer to absorb remaining height, keeping content pinned to top

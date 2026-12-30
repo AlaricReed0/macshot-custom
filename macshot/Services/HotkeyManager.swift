@@ -94,7 +94,7 @@ class HotkeyManager {
             case .scrollCapture: return 0
             case .openFromClipboard: return 0  // no default hotkey
             case .captureLastArea: return 0    // no default hotkey
-            case .pinFromClipboard: return UInt32(kVK_F3)
+            case .pinFromClipboard: return 0    // leave F3 free for in-capture Pin button
             case .clearHistory: return 0        // no default hotkey
             case .recordGIF: return 0           // no default hotkey
             }
@@ -102,7 +102,7 @@ class HotkeyManager {
 
         var defaultModifiers: UInt32 {
             switch self {
-            case .captureArea, .pinFromClipboard, .recordScreen, .scrollCapture, .openFromClipboard, .captureLastArea, .clearHistory, .recordGIF: return 0
+            case .captureArea, .recordScreen, .scrollCapture, .openFromClipboard, .captureLastArea, .pinFromClipboard, .clearHistory, .recordGIF: return 0
             default: return UInt32(cmdKey | shiftKey)
             }
         }
@@ -147,6 +147,14 @@ class HotkeyManager {
     /// Register all hotkeys with their callbacks.
     func registerAll(captureArea: @escaping () -> Void, captureFullScreen: @escaping () -> Void, recordArea: @escaping () -> Void, recordScreen: @escaping () -> Void, historyOverlay: @escaping () -> Void, captureOCR: @escaping () -> Void, quickCapture: @escaping () -> Void, scrollCapture: @escaping () -> Void, openFromClipboard: @escaping () -> Void, captureLastArea: @escaping () -> Void, pinFromClipboard: @escaping () -> Void, clearHistory: @escaping () -> Void, recordGIF: @escaping () -> Void) {
         unregisterAll()
+        let ud = UserDefaults.standard
+        if !ud.bool(forKey: "customGlobalHotkeyMigratedV2") {
+            ud.set(true, forKey: "customGlobalHotkeyMigratedV2")
+            if ud.integer(forKey: HotkeySlot.pinFromClipboard.keyCodeDefaultsKey) == Int(kVK_F3)
+                && ud.integer(forKey: HotkeySlot.pinFromClipboard.modifiersDefaultsKey) == 0 {
+                ud.set(0, forKey: HotkeySlot.pinFromClipboard.keyCodeDefaultsKey)
+            }
+        }
         Self.resolveDuplicateHotkeys()
         register(slot: .captureArea, callback: captureArea)
         register(slot: .captureFullScreen, callback: captureFullScreen)

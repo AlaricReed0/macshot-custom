@@ -1,16 +1,19 @@
-name: Custom Offline Build
+name: Build & Release MacShot
 
 on:
   push:
     branches: [main]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 concurrency:
-  group: custom-offline-${{ github.ref }}
+  group: macshot-build-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  build-offline:
+  build-and-release:
     runs-on: macos-26
     timeout-minutes: 30
 
@@ -26,6 +29,16 @@ jobs:
           sudo xcode-select -s "$XC/Contents/Developer"
           xcodebuild -version
 
+      - name: Resolve Version & Build Number
+        run: |
+          BUILD_NUMBER=$((1000 + ${{ github.run_number }}))
+          VERSION="4.6.${{ github.run_number }}"
+          TAG_NAME="v${VERSION}"
+          echo "VERSION=${VERSION}" >> "$GITHUB_ENV"
+          echo "BUILD_NUMBER=${BUILD_NUMBER}" >> "$GITHUB_ENV"
+          echo "TAG_NAME=${TAG_NAME}" >> "$GITHUB_ENV"
+          echo "Building MacShot ${VERSION} (${BUILD_NUMBER})"
+
       - name: Cache SwiftPM dependencies
         uses: actions/cache@v4
         with:
@@ -33,75 +46,191 @@ jobs:
           key: ${{ runner.os }}-spm-${{ hashFiles('macshot.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
           restore-keys: ${{ runner.os }}-spm-
 
-      - name: Build macshot Offline (Release)
+      - name: Import Fixed Self-Signed Certificate
+        env:
+          BUILD_CERTIFICATE_BASE64: ${{ secrets.BUILD_CERTIFICATE_BASE64 }}
+          P12_PASSWORD: ${{ secrets.P12_PASSWORD }}
+          KEYCHAIN_PASSWORD: "temp_keychain_${{ github.run_id }}"
+        run: |
+          KEYCHAIN_PATH="$RUNNER_TEMP/app-signing.keychain-db"
+          CERT_PATH="$RUNNER_TEMP/certificate.p12"
+          echo -n "$BUILD_CERTIFICATE_BASE64" | base64 --decode -o "$CERT_PATH"
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+          security import "$CERT_PATH" -P "$P12_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN_PATH"
+          security list-keychain -d user -s "$KEYCHAIN_PATH" login.keychain
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+          echo "KEYCHAIN_PATH=$KEYCHAIN_PATH" >> "$GITHUB_ENV"
+          rm -f "$CERT_PATH"
+
+      - name: Build MacShot (Release Offline)
         run: |
           set -o pipefail
           xcodebuild \
             -project macshot.xcodeproj \
             -scheme macshot \
             -configuration Release \
-            -derivedDataPath build-offline \
+            -derivedDataPath build-macshot \
             -destination 'platform=macOS' \
             CODE_SIGN_IDENTITY="" \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGNING_ALLOWED=NO \
+            MARKETING_VERSION="${{ env.VERSION }}" \
+            CURRENT_PROJECT_VERSION="${{ env.BUILD_NUMBER }}" \
             SWIFT_ACTIVE_COMPILATION_CONDITIONS='$(inherited) OFFLINE' \
-            MACSHOT_BUNDLE_ID="com.sw33tlie.macshot.offline" \
-            MACSHOT_PRODUCT_NAME="macshot Offline" \
-            INFOPLIST_KEY_CFBundleDisplayName="macshot Offline" \
-            INFOPLIST_KEY_CFBundleName="macshot Offline" \
+            MACSHOT_BUNDLE_ID="com.alaricreed.macshot" \
+            MACSHOT_PRODUCT_NAME="MacShot" \
+            INFOPLIST_KEY_CFBundleDisplayName="MacShot" \
+            INFOPLIST_KEY_CFBundleName="MacShot" \
             build \
             | { grep -E "error:|\*\* BUILD" || true; }
           exit ${PIPESTATUS[0]}
 
-      - name: Ad-hoc sign app bundle
+      - name: Patch Info.plist for MacShot & Sparkle Feed
         run: |
-          APP="build-offline/Build/Products/Release/macshot Offline.app"
+          python3 << 'PYEOF'
+          import plistlib
+          from pathlib import Path
+
+          plist_path = Path("build-macshot/Build/Products/Release/MacShot.app/Contents/Info.plist")
+          plist = plistlib.loads(plist_path.read_bytes())
+          plist["CFBundleIdentifier"] = "com.alaricreed.macshot"
+          plist["CFBundleName"] = "MacShot"
+          plist["CFBundleDisplayName"] = "MacShot"
+          plist["SUFeedURL"] = "https://raw.githubusercontent.com/AlaricReed0/macshot-custom/appcast/appcast.xml"
+          plist["SUPublicEDKey"] = "A90HSpU+TScjAPOazyM4KOBwkw+yU2HhF3JMQAi77Po="
+          plist["CFBundleURLTypes"] = [
+              item for item in plist.get("CFBundleURLTypes", [])
+              if item.get("CFBundleURLName") != "Google OAuth"
+          ]
+          plist_path.write_bytes(plistlib.dumps(plist))
+          PYEOF
+
+      - name: Sign MacShot with Fixed Self-Signed Certificate
+        env:
+          CERT_CN: ${{ secrets.CERT_CN }}
+        run: |
+          APP="build-macshot/Build/Products/Release/MacShot.app"
+
+          python3 << 'PYEOF'
+          import plistlib
+          from pathlib import Path
+
+          entitlements = plistlib.loads(Path("macshot/macshot.entitlements").read_bytes())
+          entitlements["com.apple.security.temporary-exception.mach-lookup.global-name"] = [
+              "com.alaricreed.macshot-spks",
+              "com.alaricreed.macshot-spki",
+          ]
+          Path("/tmp/macshot-fixed.entitlements").write_bytes(plistlib.dumps(entitlements))
+          PYEOF
+
           find "$APP/Contents" -name "*.xpc" -print0 | while IFS= read -r -d '' xpc; do
-            codesign --force --sign - "$xpc"
+            codesign --force --sign "$CERT_CN" --keychain "$KEYCHAIN_PATH" "$xpc"
           done
           find "$APP/Contents" -name "*.app" -print0 | while IFS= read -r -d '' helper; do
-            codesign --force --sign - "$helper"
+            codesign --force --sign "$CERT_CN" --keychain "$KEYCHAIN_PATH" "$helper"
           done
+          AUTOUPDATE="$APP/Contents/Frameworks/Sparkle.framework/Versions/B/Autoupdate"
+          if [ -f "$AUTOUPDATE" ]; then
+            codesign --force --sign "$CERT_CN" --keychain "$KEYCHAIN_PATH" "$AUTOUPDATE"
+          fi
           find "$APP/Contents" -name "*.dylib" -print0 | while IFS= read -r -d '' f; do
-            codesign --force --sign - "$f"
+            codesign --force --sign "$CERT_CN" --keychain "$KEYCHAIN_PATH" "$f"
           done
           find "$APP/Contents" -name "*.framework" -print0 | while IFS= read -r -d '' f; do
-            codesign --force --sign - "$f"
+            codesign --force --sign "$CERT_CN" --keychain "$KEYCHAIN_PATH" "$f"
           done
-          codesign --force --sign - "$APP"
-          codesign --verify --deep --strict "$APP" || true
 
-      - name: Package DMG and ZIP
+          codesign --force --sign "$CERT_CN" --keychain "$KEYCHAIN_PATH" --entitlements "/tmp/macshot-fixed.entitlements" "$APP"
+          codesign --verify --deep --strict "$APP"
+          codesign -dvv "$APP" 2>&1 | head -n 12
+
+      - name: Package MacShot DMG
         run: |
           brew install create-dmg
-          APP="build-offline/Build/Products/Release/macshot Offline.app"
-          STAGING="/tmp/dmg-staging-offline"
-          rm -rf "$STAGING"
-          mkdir -p "$STAGING"
-          cp -R "$APP" "$STAGING/"
-
-          ditto -c -k --sequesterRsrc --keepParent "$APP" "macshot-Offline-Custom.app.zip"
+          mkdir -p release_output /tmp/dmg-staging-macshot
+          APP="build-macshot/Build/Products/Release/MacShot.app"
+          DMG="release_output/MacShot-${{ env.VERSION }}.dmg"
+          cp -R "$APP" /tmp/dmg-staging-macshot/
 
           create-dmg \
-            --volname "macshot Offline Custom" \
+            --volname "MacShot ${{ env.VERSION }}" \
             --background "assets/dmg-background.png" \
             --window-pos 200 120 \
             --window-size 600 400 \
             --icon-size 100 \
-            --icon "macshot Offline.app" 150 185 \
+            --icon "MacShot.app" 150 185 \
             --app-drop-link 450 185 \
             --no-internet-enable \
-            --hide-extension "macshot Offline.app" \
-            "MacShot-Offline-Custom.dmg" \
-            "$STAGING" \
+            --hide-extension "MacShot.app" \
+            "$DMG" \
+            "/tmp/dmg-staging-macshot" \
             || [ $? -eq 2 ]
 
-      - name: Upload build artifacts
+          cp "$DMG" "release_output/MacShot.dmg"
+
+      - name: Setup Sparkle Tools
+        run: |
+          SPARKLE_VERSION="2.6.4"
+          curl -sSL -o /tmp/Sparkle.tar.xz \
+            "https://github.com/sparkle-project/Sparkle/releases/download/${SPARKLE_VERSION}/Sparkle-${SPARKLE_VERSION}.tar.xz"
+          mkdir -p /tmp/sparkle
+          tar -xf /tmp/Sparkle.tar.xz -C /tmp/sparkle
+
+      - name: Fetch Existing appcast.xml & Generate Appcast
+        env:
+          SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
+        run: |
+          if git fetch origin appcast 2>/dev/null && git show origin/appcast:appcast.xml > release_output/appcast.xml 2>/dev/null; then
+            echo "Loaded existing appcast.xml"
+          else
+            rm -f release_output/appcast.xml
+            echo "No existing appcast.xml, creating fresh"
+          fi
+
+          # generate_appcast scans DMGs in release_output; keep only versioned DMG during scan
+          mv release_output/MacShot.dmg /tmp/MacShot-latest.dmg
+          echo "$SPARKLE_PRIVATE_KEY" | /tmp/sparkle/bin/generate_appcast \
+            --ed-key-file - \
+            --download-url-prefix "https://github.com/${{ github.repository }}/releases/download/${{ env.TAG_NAME }}/" \
+            release_output/
+          mv /tmp/MacShot-latest.dmg release_output/MacShot.dmg
+          cat release_output/appcast.xml
+
+      - name: Push appcast.xml to appcast Branch
+        run: |
+          mkdir -p /tmp/appcast_tmp
+          cp release_output/appcast.xml /tmp/appcast_tmp/appcast.xml
+          cd /tmp/appcast_tmp
+          git init
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -b appcast
+          git add appcast.xml
+          git commit -m "chore: update appcast for ${{ env.TAG_NAME }}"
+          git remote add origin "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git"
+          git push -f origin appcast
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ env.TAG_NAME }}
+          name: "MacShot ${{ env.VERSION }}"
+          files: |
+            release_output/MacShot-${{ env.VERSION }}.dmg
+            release_output/MacShot.dmg
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Upload Build Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: macshot-Offline-Custom
-          path: |
-            MacShot-Offline-Custom.dmg
-            macshot-Offline-Custom.app.zip
+          name: MacShot
+          path: release_output/MacShot.dmg
           retention-days: 30
+
+      - name: Cleanup Keychain
+        if: always()
+        run: |
+          security delete-keychain "$KEYCHAIN_PATH" 2>/dev/null || true

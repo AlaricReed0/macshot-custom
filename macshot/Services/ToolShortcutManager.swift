@@ -88,7 +88,7 @@ enum ToolShortcutManager {
             case .text: return "7"
             case .number: return "8"
             case .highlight: return "9"
-            case .pin: return "t"
+            case .pin: return "F3"
             case .ocr: return "o"
             case .scrollCapture: return "s"
             case .marker: return "m"
@@ -113,7 +113,7 @@ enum ToolShortcutManager {
     }
 
     private static let defaultsKey = "overlayToolShortcuts"
-    private static let migrationKey = "customOverlayShortcutsMigratedV1"
+    private static let migrationKey = "customOverlayShortcutsMigratedV2"
 
     private static func migrateDefaultsIfNeeded() {
         let ud = UserDefaults.standard
