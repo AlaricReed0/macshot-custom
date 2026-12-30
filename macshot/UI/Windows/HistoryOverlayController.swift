@@ -177,6 +177,10 @@ final class HistoryOverlayController: NSObject, QLPreviewPanelDataSource, QLPrev
     }
 
     func copyAndPasteAndDismiss(index: Int) {
+        guard AXIsProcessTrusted() else {
+            promptAccessibilityForPaste()
+            return
+        }
         ScreenshotHistory.shared.copyEntry(at: index)
         let soundEnabled = UserDefaults.standard.object(forKey: "playCopySound") as? Bool ?? true
         if soundEnabled {
@@ -184,31 +188,49 @@ final class HistoryOverlayController: NSObject, QLPreviewPanelDataSource, QLPrev
         }
         let targetApp = targetApplication
         dismiss()
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.14) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.16) {
             targetApp?.activate(options: [])
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.14) {
                 Self.postCmdV()
             }
         }
     }
 
     func pasteAllEntries(indices: [Int]) {
+        guard AXIsProcessTrusted() else {
+            promptAccessibilityForPaste()
+            return
+        }
         let batch = Array(indices.prefix(20).reversed())
         guard !batch.isEmpty else { return }
         let targetApp = targetApplication
         dismiss()
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.16) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.18) {
             targetApp?.activate(options: [])
-            Self.pasteSequential(indices: batch, offset: 0)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+                Self.pasteSequential(indices: batch, offset: 0)
+            }
+        }
+    }
+
+    private func promptAccessibilityForPaste() {
+        let alert = NSAlert()
+        alert.messageText = "需要「辅助功能」权限以自动粘贴"
+        alert.informativeText = "双击粘贴和「全部粘贴」需要模拟发送 ⌘V。\n请前往「系统设置 → 隐私与安全性 → 辅助功能」勾选 macshot Offline。"
+        alert.addButton(withTitle: "打开系统设置")
+        alert.addButton(withTitle: "取消")
+        if alert.runModal() == .alertFirstButtonReturn,
+           let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
+            NSWorkspace.shared.open(url)
         }
     }
 
     private static func pasteSequential(indices: [Int], offset: Int) {
         guard offset < indices.count else { return }
         ScreenshotHistory.shared.copyEntry(at: indices[offset])
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.10) {
             postCmdV()
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.18) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.28) {
                 pasteSequential(indices: indices, offset: offset + 1)
             }
         }

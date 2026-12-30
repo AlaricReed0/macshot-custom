@@ -12,7 +12,10 @@ enum PinPlacement: Int, CaseIterable {
 
     static var current: PinPlacement {
         get {
-            PinPlacement(rawValue: UserDefaults.standard.integer(forKey: userDefaultsKey)) ?? .screenCenter
+            guard UserDefaults.standard.object(forKey: userDefaultsKey) != nil else {
+                return .captureLocation
+            }
+            return PinPlacement(rawValue: UserDefaults.standard.integer(forKey: userDefaultsKey)) ?? .captureLocation
         }
         set {
             UserDefaults.standard.set(newValue.rawValue, forKey: userDefaultsKey)

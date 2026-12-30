@@ -1460,12 +1460,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         }
         isCapturing = true
 
-        // Hide non-overlay titled windows so they don't end up in the screenshot.
-        // Restored in dismissOverlays once capture is over.
-        measureCaptureTiming("stash background windows") {
-            stashBackgroundWindows()
-        }
-
+        // Keep macshot's own utility windows (Settings, OCR, Pins) visible so
+        // users can capture them when needed.
         // Hide floating thumbnails so they don't appear in the captured image.
         measureCaptureTiming("hide thumbnails before capture") {
             for tc in thumbnailControllers { tc.hideWindow() }

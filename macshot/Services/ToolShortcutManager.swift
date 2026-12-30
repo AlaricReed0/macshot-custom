@@ -113,9 +113,22 @@ enum ToolShortcutManager {
     }
 
     private static let defaultsKey = "overlayToolShortcuts"
+    private static let migrationKey = "customOverlayShortcutsMigratedV1"
+
+    private static func migrateDefaultsIfNeeded() {
+        let ud = UserDefaults.standard
+        guard !ud.bool(forKey: migrationKey) else { return }
+        ud.set(true, forKey: migrationKey)
+        var dict = (ud.dictionary(forKey: defaultsKey) as? [String: String]) ?? [:]
+        for action in Action.allCases {
+            dict[action.rawValue] = action.defaultKey
+        }
+        ud.set(dict, forKey: defaultsKey)
+    }
 
     /// Get the key character for an action. Empty string = disabled.
     static func key(for action: Action) -> String {
+        migrateDefaultsIfNeeded()
         if let dict = UserDefaults.standard.dictionary(forKey: defaultsKey) as? [String: String],
            let key = dict[action.rawValue] {
             return key
