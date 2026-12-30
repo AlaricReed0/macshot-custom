@@ -150,9 +150,9 @@ class HotkeyManager {
         let ud = UserDefaults.standard
         if !ud.bool(forKey: "customGlobalHotkeyMigratedV2") {
             ud.set(true, forKey: "customGlobalHotkeyMigratedV2")
-            if ud.integer(forKey: HotkeySlot.pinFromClipboard.keyCodeDefaultsKey) == Int(kVK_F3)
-                && ud.integer(forKey: HotkeySlot.pinFromClipboard.modifiersDefaultsKey) == 0 {
-                ud.set(0, forKey: HotkeySlot.pinFromClipboard.keyCodeDefaultsKey)
+            if ud.integer(forKey: HotkeySlot.pinFromClipboard.keyCodeKey) == Int(kVK_F3)
+                && ud.integer(forKey: HotkeySlot.pinFromClipboard.modifiersKey) == 0 {
+                ud.set(0, forKey: HotkeySlot.pinFromClipboard.keyCodeKey)
             }
         }
         Self.resolveDuplicateHotkeys()
