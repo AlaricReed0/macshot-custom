@@ -84,6 +84,17 @@ final class ScrollCaptureController {
     /// The wheel the auto-scroll posts on: horizontal only when the capture was
     /// already locked horizontal (by manual scrolling) when auto-scroll began.
     private var autoScrollAxis: ScrollAxis = .vertical
+    /// Synthetic wheel sign (+1 = up/left, -1 = down/right by default).
+    private var autoScrollSign: Int32 = -1
+    private var awaitingDirectionGuide: Bool = false
+    private var hasLastManualDirection: Bool = false
+    private var lastManualAxis: ScrollAxis = .vertical
+    private var lastManualSign: Int32 = -1
+
+    private var guideScrollMonitorGlobal: Any?
+    private var guideScrollMonitorLocal: Any?
+    private var guideKeyMonitorGlobal: Any?
+    private var guideKeyMonitorLocal: Any?
 
     // Scroll event direction, accumulated until the stitcher decides the axis
     private var scrolledX: CGFloat = 0
@@ -164,7 +175,7 @@ final class ScrollCaptureController {
         onStripAdded?(stripCount)
 
         if autoScrollEnabled {
-            startAutoScroll()
+            beginGuidedAutoScroll()
         } else {
             startManualScrollMonitors()
         }
@@ -193,6 +204,7 @@ final class ScrollCaptureController {
         settlementTimer?.invalidate(); settlementTimer = nil
         burstTimer?.invalidate(); burstTimer = nil
         pendingCaptureTask?.cancel(); pendingCaptureTask = nil
+        removeDirectionGuideMonitors()
         if let m = scrollMonitorGlobal { NSEvent.removeMonitor(m); scrollMonitorGlobal = nil }
         if let m = scrollMonitorLocal  { NSEvent.removeMonitor(m); scrollMonitorLocal  = nil }
         autoScrollActive = false
@@ -221,9 +233,86 @@ final class ScrollCaptureController {
         settlementTimer?.invalidate(); settlementTimer = nil
         burstTimer?.invalidate(); burstTimer = nil
         pendingCaptureTask?.cancel(); pendingCaptureTask = nil
+        removeDirectionGuideMonitors()
         if let m = scrollMonitorGlobal { NSEvent.removeMonitor(m); scrollMonitorGlobal = nil }
         if let m = scrollMonitorLocal  { NSEvent.removeMonitor(m); scrollMonitorLocal  = nil }
         autoScrollActive = false
+    }
+
+    private func beginGuidedAutoScroll() {
+        awaitingDirectionGuide = true
+        autoScrollActive = true
+        onAutoScrollStarted?()
+
+        let primaryScreenH = NSScreen.screens.first?.frame.height ?? screen.frame.height
+        let cursorX = captureRect.midX
+        let cursorY = primaryScreenH - captureRect.midY
+        CGWarpMouseCursorPosition(CGPoint(x: cursorX, y: cursorY))
+        activateTargetApp()
+
+        removeDirectionGuideMonitors()
+        guideScrollMonitorGlobal = NSEvent.addGlobalMonitorForEvents(matching: .scrollWheel) { [weak self] event in
+            self?.handleGuideScrollEvent(event)
+        }
+        guideScrollMonitorLocal = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak self] event in
+            self?.handleGuideScrollEvent(event)
+            return event
+        }
+        guideKeyMonitorGlobal = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            self?.handleGuideKeyEvent(event)
+        }
+        guideKeyMonitorLocal = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            if self?.handleGuideKeyEvent(event) == true { return nil }
+            return event
+        }
+    }
+
+    private func removeDirectionGuideMonitors() {
+        awaitingDirectionGuide = false
+        if let m = guideScrollMonitorGlobal { NSEvent.removeMonitor(m); guideScrollMonitorGlobal = nil }
+        if let m = guideScrollMonitorLocal  { NSEvent.removeMonitor(m); guideScrollMonitorLocal  = nil }
+        if let m = guideKeyMonitorGlobal { NSEvent.removeMonitor(m); guideKeyMonitorGlobal = nil }
+        if let m = guideKeyMonitorLocal  { NSEvent.removeMonitor(m); guideKeyMonitorLocal  = nil }
+    }
+
+    private func handleGuideScrollEvent(_ event: NSEvent) {
+        guard isActive, awaitingDirectionGuide else { return }
+        let dx = event.scrollingDeltaX
+        let dy = event.scrollingDeltaY
+        guard abs(dx) >= 0.4 || abs(dy) >= 0.4 else { return }
+        if abs(dx) > abs(dy) {
+            lockGuidedDirection(axis: .horizontal, sign: dx >= 0 ? 1 : -1)
+        } else {
+            lockGuidedDirection(axis: .vertical, sign: dy >= 0 ? 1 : -1)
+        }
+    }
+
+    @discardableResult
+    private func handleGuideKeyEvent(_ event: NSEvent) -> Bool {
+        guard isActive, awaitingDirectionGuide else { return false }
+        switch event.keyCode {
+        case 126: // Up arrow
+            lockGuidedDirection(axis: .vertical, sign: 1)
+            return true
+        case 125: // Down arrow
+            lockGuidedDirection(axis: .vertical, sign: -1)
+            return true
+        case 123: // Left arrow
+            lockGuidedDirection(axis: .horizontal, sign: 1)
+            return true
+        case 124: // Right arrow
+            lockGuidedDirection(axis: .horizontal, sign: -1)
+            return true
+        default:
+            return false
+        }
+    }
+
+    private func lockGuidedDirection(axis: ScrollAxis, sign: Int32) {
+        removeDirectionGuideMonitors()
+        autoScrollAxis = axis
+        autoScrollSign = sign
+        startAutoScroll()
     }
 
     // MARK: - Target window/app management
@@ -375,7 +464,6 @@ final class ScrollCaptureController {
         consecutiveZeroShifts = 0
         matchNotFoundCount = 0
         autoScrollActive = true
-        autoScrollAxis = stitcher?.axis ?? .vertical
         onAutoScrollStarted?()
 
         let primaryScreenH = NSScreen.screens.first?.frame.height ?? screen.frame.height
@@ -425,13 +513,14 @@ final class ScrollCaptureController {
                 try? await Task.sleep(nanoseconds: 20_000_000)
                 continue
             }
-            // Post scroll event(s): wheel 1 is vertical (negative scrolls
-            // down), wheel 2 horizontal (negative scrolls right).
+            // Post scroll event(s): wheel 1 is vertical, wheel 2 horizontal,
+            // signed by user's initial scroll/arrow-key direction guide.
             let horizontal = autoScrollAxis == .horizontal
+            let signedTick = autoScrollSign * linesPerTick
             for _ in 0..<burstCount {
                 if let event = CGEvent(scrollWheelEvent2Source: nil, units: .line, wheelCount: horizontal ? 2 : 1,
-                                       wheel1: horizontal ? 0 : -linesPerTick,
-                                       wheel2: horizontal ? -linesPerTick : 0, wheel3: 0) {
+                                       wheel1: horizontal ? 0 : signedTick,
+                                       wheel2: horizontal ? signedTick : 0, wheel3: 0) {
                     // Post at the session tap, not the HID tap. Mouse utilities
                     // such as Mac Mouse Fix and LinearMouse rewrite wheel
                     // events at the HID tap and would apply the user's "reverse
@@ -537,6 +626,7 @@ final class ScrollCaptureController {
     }
 
     private func stopAutoScroll() {
+        removeDirectionGuideMonitors()
         autoScrollActive = false
         autoScrollTask?.cancel(); autoScrollTask = nil
     }
@@ -550,7 +640,13 @@ final class ScrollCaptureController {
             if let m = scrollMonitorLocal  { NSEvent.removeMonitor(m); scrollMonitorLocal  = nil }
             settlementTimer?.invalidate(); settlementTimer = nil
             burstTimer?.invalidate(); burstTimer = nil
-            startAutoScroll()
+            if hasLastManualDirection {
+                autoScrollAxis = lastManualAxis
+                autoScrollSign = lastManualSign
+                startAutoScroll()
+            } else {
+                beginGuidedAutoScroll()
+            }
         }
     }
 
@@ -577,9 +673,21 @@ final class ScrollCaptureController {
     ///   (Shift + wheel and sideways trackpad swipes arrive as X deltas).
     private func onManualScrollEvent(_ event: NSEvent) {
         guard isActive, !autoScrollActive else { return }
+        let dx = event.scrollingDeltaX
+        let dy = event.scrollingDeltaY
+        if abs(dx) >= 0.4 || abs(dy) >= 0.4 {
+            hasLastManualDirection = true
+            if abs(dx) > abs(dy) {
+                lastManualAxis = .horizontal
+                lastManualSign = dx >= 0 ? 1 : -1
+            } else {
+                lastManualAxis = .vertical
+                lastManualSign = dy >= 0 ? 1 : -1
+            }
+        }
         if stitcher?.axis == nil {
-            scrolledX += abs(event.scrollingDeltaX)
-            scrolledY += abs(event.scrollingDeltaY)
+            scrolledX += abs(dx)
+            scrolledY += abs(dy)
         }
         pendingCaptureTask?.cancel()
         lastScrollEventTime = ProcessInfo.processInfo.systemUptime

@@ -28,20 +28,20 @@ enum ShelfTriggerMode: String, CaseIterable {
 final class ShelfTriggerMonitor {
     static let shared = ShelfTriggerMonitor()
 
-    var onTrigger: (() -> Void)?
+    var onTrigger: ((NSScreen) -> Void)?
     var isShelfCurrentlyOpen: (() -> Bool)?
 
     private var globalMonitor: Any?
     private var hoverTimer: Timer?
     private var lastTriggerTime: TimeInterval = 0
-    private let hoverDelay: TimeInterval = 0.22
-    private let cooldown: TimeInterval = 0.8
+    private let hoverDelay: TimeInterval = 0.12
+    private let cooldown: TimeInterval = 0.40
 
     private init() {}
 
     func start() {
         guard globalMonitor == nil else { return }
-        globalMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.mouseMoved]) { [weak self] event in
+        globalMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.mouseMoved, .leftMouseDragged]) { [weak self] event in
             let loc = NSEvent.mouseLocation
             let flags = event.modifierFlags
             DispatchQueue.main.async {
@@ -72,7 +72,7 @@ final class ShelfTriggerMonitor {
             return
         }
 
-        if isPointInTriggerZone(location, modifierFlags: modifierFlags, mode: mode) {
+        if triggerScreen(for: location, modifierFlags: modifierFlags, mode: mode) != nil {
             if hoverTimer == nil {
                 hoverTimer = Timer.scheduledTimer(withTimeInterval: hoverDelay, repeats: false) { [weak self] _ in
                     DispatchQueue.main.async {
@@ -91,9 +91,9 @@ final class ShelfTriggerMonitor {
         guard mode != .disabled, isShelfCurrentlyOpen?() != true else { return }
         let loc = NSEvent.mouseLocation
         let flags = NSEvent.modifierFlags
-        guard isPointInTriggerZone(loc, modifierFlags: flags, mode: mode) else { return }
+        guard let matchedScreen = triggerScreen(for: loc, modifierFlags: flags, mode: mode) else { return }
         lastTriggerTime = Date.timeIntervalSinceReferenceDate
-        onTrigger?()
+        onTrigger?(matchedScreen)
     }
 
     private func cancelPendingHover() {
@@ -101,38 +101,38 @@ final class ShelfTriggerMonitor {
         hoverTimer = nil
     }
 
-    private func isPointInTriggerZone(
-        _ point: NSPoint,
+    private func triggerScreen(
+        for point: NSPoint,
         modifierFlags: NSEvent.ModifierFlags,
         mode: ShelfTriggerMode
-    ) -> Bool {
-        guard let screen = NSScreen.screens.first(where: { $0.frame.insetBy(dx: -1, dy: -1).contains(point) }) else {
-            return false
+    ) -> NSScreen? {
+        guard let screen = NSScreen.screens.first(where: { $0.frame.insetBy(dx: -4, dy: -4).contains(point) }) else {
+            return nil
         }
         let f = screen.frame
-        let edgeThreshold: CGFloat = 3.0
+        let edgeThreshold: CGFloat = 10.0
 
         // Option + top edge center (60% band)
         if modifierFlags.contains(.option),
            point.y >= f.maxY - edgeThreshold,
            point.x >= f.minX + f.width * 0.2,
            point.x <= f.maxX - f.width * 0.2 {
-            return true
+            return screen
         }
 
-        // Middle 40% vertical band along left/right edges avoids corner hot-corners & top menu/tabs.
-        let inMiddleVerticalBand = point.y >= f.minY + f.height * 0.30 && point.y <= f.minY + f.height * 0.70
-        guard inMiddleVerticalBand else { return false }
+        // Middle 60% vertical band along left/right edges avoids corner hot-corners & top menu/tabs.
+        let inMiddleVerticalBand = point.y >= f.minY + f.height * 0.20 && point.y <= f.minY + f.height * 0.80
+        guard inMiddleVerticalBand else { return nil }
 
         switch mode {
         case .sideEdgesAndOptionTop:
-            return point.x <= f.minX + edgeThreshold || point.x >= f.maxX - edgeThreshold
+            return (point.x <= f.minX + edgeThreshold || point.x >= f.maxX - edgeThreshold) ? screen : nil
         case .leftEdgeOnly:
-            return point.x <= f.minX + edgeThreshold
+            return point.x <= f.minX + edgeThreshold ? screen : nil
         case .rightEdgeOnly:
-            return point.x >= f.maxX - edgeThreshold
+            return point.x >= f.maxX - edgeThreshold ? screen : nil
         case .disabled:
-            return false
+            return nil
         }
     }
 }

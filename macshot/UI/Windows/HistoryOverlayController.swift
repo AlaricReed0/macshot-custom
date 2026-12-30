@@ -22,8 +22,11 @@ final class HistoryOverlayController: NSObject, QLPreviewPanelDataSource, QLPrev
     private static let panelHeight: CGFloat = 240
     private static let animationDuration: TimeInterval = 0.12
 
-    func show() {
-        guard let screen = NSScreen.main else { return }
+    func show(on targetScreen: NSScreen? = nil) {
+        let mouseLoc = NSEvent.mouseLocation
+        guard let screen = targetScreen
+            ?? NSScreen.screens.first(where: { $0.frame.insetBy(dx: -4, dy: -4).contains(mouseLoc) })
+            ?? NSScreen.main else { return }
 
         // Transparent click-catching backdrop (dismisses on click)
         let backdrop = NSWindow(

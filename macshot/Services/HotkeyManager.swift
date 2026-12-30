@@ -84,7 +84,7 @@ class HotkeyManager {
 
         var defaultKeyCode: UInt32 {
             switch self {
-            case .captureArea: return UInt32(kVK_ANSI_X)
+            case .captureArea: return UInt32(kVK_F1)
             case .captureFullScreen: return UInt32(kVK_ANSI_F)
             case .recordArea: return UInt32(kVK_ANSI_R)
             case .recordScreen: return 0
@@ -94,7 +94,7 @@ class HotkeyManager {
             case .scrollCapture: return 0
             case .openFromClipboard: return 0  // no default hotkey
             case .captureLastArea: return 0    // no default hotkey
-            case .pinFromClipboard: return 0    // no default hotkey
+            case .pinFromClipboard: return UInt32(kVK_F3)
             case .clearHistory: return 0        // no default hotkey
             case .recordGIF: return 0           // no default hotkey
             }
@@ -102,7 +102,7 @@ class HotkeyManager {
 
         var defaultModifiers: UInt32 {
             switch self {
-            case .recordScreen, .scrollCapture, .openFromClipboard, .captureLastArea, .pinFromClipboard, .clearHistory, .recordGIF: return 0
+            case .captureArea, .pinFromClipboard, .recordScreen, .scrollCapture, .openFromClipboard, .captureLastArea, .clearHistory, .recordGIF: return 0
             default: return UInt32(cmdKey | shiftKey)
             }
         }

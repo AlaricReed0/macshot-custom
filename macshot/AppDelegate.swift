@@ -318,7 +318,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         // something references ScreenshotHistory.shared.
         _ = ScreenshotHistory.shared
 
-        updaterController = SPUStandardUpdaterController(startingUpdater: true, updaterDelegate: self, userDriverDelegate: nil)
+        updaterController = SPUStandardUpdaterController(startingUpdater: false, updaterDelegate: self, userDriverDelegate: nil)
         // Disable silent update downloads — updates should only apply
         // via explicit user action ("Check for Updates..." / Install),
         // so an automatic update can't be mistaken for a silent crash.
@@ -367,8 +367,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         ShelfTriggerMonitor.shared.isShelfCurrentlyOpen = { [weak self] in
             self?.historyOverlayController != nil
         }
-        ShelfTriggerMonitor.shared.onTrigger = { [weak self] in
-            self?.showHistoryOverlay()
+        ShelfTriggerMonitor.shared.onTrigger = { [weak self] screen in
+            self?.showHistoryOverlay(on: screen)
         }
         ShelfTriggerMonitor.shared.start()
 
@@ -1244,6 +1244,10 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
     }
 
     @objc private func showHistoryOverlay() {
+        showHistoryOverlay(on: nil)
+    }
+
+    private func showHistoryOverlay(on targetScreen: NSScreen?) {
         if let existing = historyOverlayController {
             existing.dismiss()
             historyOverlayController = nil
@@ -1256,7 +1260,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         controller.onDismiss = { [weak self] in
             self?.historyOverlayController = nil
         }
-        controller.show()
+        controller.show(on: targetScreen)
         historyOverlayController = controller
     }
 
@@ -2834,7 +2838,52 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
 
     @objc private func checkForUpdates() {
         NSApp.activate(ignoringOtherApps: true)
-        updaterController.checkForUpdates(nil)
+        let currentVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "custom"
+        guard let apiURL = URL(string: "https://api.github.com/repos/AlaricReed0/macshot-custom/releases/latest") else { return }
+        var req = URLRequest(url: apiURL)
+        req.timeoutInterval = 8
+        req.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
+
+        URLSession.shared.dataTask(with: req) { data, response, _ in
+            DispatchQueue.main.async {
+                let statusCode = (response as? HTTPURLResponse)?.statusCode ?? 0
+                let alert = NSAlert()
+                alert.icon = NSApp.applicationIconImage
+
+                if statusCode == 200,
+                   let data,
+                   let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                   let tagName = json["tag_name"] as? String,
+                   let htmlUrl = json["html_url"] as? String {
+                    let latest = tagName.hasPrefix("v") ? String(tagName.dropFirst()) : tagName
+                    if latest == currentVersion {
+                        alert.messageText = "当前已是最新定制版本"
+                        alert.informativeText = "当前版本：\(currentVersion)（AlaricReed0/macshot-custom）"
+                        alert.addButton(withTitle: "好")
+                    } else {
+                        alert.messageText = "发现新版本 \(tagName)"
+                        alert.informativeText = "当前版本：\(currentVersion)\n点击「前往下载」打开 GitHub Release 页面获取最新 DMG。"
+                        alert.addButton(withTitle: "前往下载")
+                        alert.addButton(withTitle: "稍后")
+                        if alert.runModal() == .alertFirstButtonReturn, let url = URL(string: htmlUrl) {
+                            NSWorkspace.shared.open(url)
+                        }
+                        return
+                    }
+                } else {
+                    alert.messageText = "当前运行定制版 \(currentVersion)"
+                    alert.informativeText = "本版本已解除上游原版更新覆盖。\n如需获取最新自动编译产物，请前往 GitHub Actions 下载。"
+                    alert.addButton(withTitle: "打开 Actions 构建页")
+                    alert.addButton(withTitle: "关闭")
+                    if alert.runModal() == .alertFirstButtonReturn,
+                       let url = URL(string: "https://github.com/AlaricReed0/macshot-custom/actions") {
+                        NSWorkspace.shared.open(url)
+                    }
+                    return
+                }
+                alert.runModal()
+            }
+        }.resume()
     }
 
     @objc private func quitApp() {

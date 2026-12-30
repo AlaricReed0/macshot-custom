@@ -329,7 +329,27 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
         item.label = L(def.label)
         item.paletteLabel = L(def.label)
         if #available(macOS 11.0, *) {
-            item.image = NSImage(systemSymbolName: def.symbolName, accessibilityDescription: def.label)
+            let config = NSImage.SymbolConfiguration(pointSize: 18, weight: .regular, scale: .medium)
+            if let sym = NSImage(systemSymbolName: def.symbolName, accessibilityDescription: def.label)?
+                .withSymbolConfiguration(config) {
+                let canvasSize = NSSize(width: 28, height: 24)
+                let boxed = NSImage(size: canvasSize, flipped: false) { _ in
+                    let srcSize = sym.size
+                    guard srcSize.width > 0, srcSize.height > 0 else { return false }
+                    let scale = min(canvasSize.width / srcSize.width, canvasSize.height / srcSize.height, 1.0)
+                    let drawSize = NSSize(width: srcSize.width * scale, height: srcSize.height * scale)
+                    let drawRect = NSRect(
+                        x: (canvasSize.width - drawSize.width) / 2,
+                        y: (canvasSize.height - drawSize.height) / 2,
+                        width: drawSize.width,
+                        height: drawSize.height
+                    )
+                    sym.draw(in: drawRect, from: .zero, operation: .sourceOver, fraction: 1.0)
+                    return true
+                }
+                boxed.isTemplate = true
+                item.image = boxed
+            }
         } else {
             item.image = NSImage(named: def.legacyImageName)
         }
