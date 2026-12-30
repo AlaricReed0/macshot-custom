@@ -368,7 +368,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
             self?.historyOverlayController != nil
         }
         ShelfTriggerMonitor.shared.onTrigger = { [weak self] screen in
-            self?.showHistoryOverlay(on: screen)
+            self?.presentHistoryOverlay(on: screen)
         }
         ShelfTriggerMonitor.shared.start()
 
@@ -1244,10 +1244,10 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
     }
 
     @objc private func showHistoryOverlay() {
-        showHistoryOverlay(on: nil)
+        presentHistoryOverlay(on: nil)
     }
 
-    private func showHistoryOverlay(on targetScreen: NSScreen?) {
+    private func presentHistoryOverlay(on targetScreen: NSScreen?) {
         if let existing = historyOverlayController {
             existing.dismiss()
             historyOverlayController = nil
