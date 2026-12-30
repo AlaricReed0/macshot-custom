@@ -14,6 +14,7 @@ final class HistoryOverlayController: NSObject, QLPreviewPanelDataSource, QLPrev
     private var contentView: HistoryPanelView?
     private var backdropWindow: NSWindow?
     var onDismiss: (() -> Void)?
+    var targetApplication: NSRunningApplication?
 
     // Quick Look state
     private var quickLookEntryIndex: Int = -1
@@ -170,6 +171,56 @@ final class HistoryOverlayController: NSObject, QLPreviewPanelDataSource, QLPrev
             CaptureSound.shared.play()
         }
         dismiss()
+    }
+
+    func copyAndPasteAndDismiss(index: Int) {
+        ScreenshotHistory.shared.copyEntry(at: index)
+        let soundEnabled = UserDefaults.standard.object(forKey: "playCopySound") as? Bool ?? true
+        if soundEnabled {
+            CaptureSound.shared.play()
+        }
+        let targetApp = targetApplication
+        dismiss()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.14) {
+            targetApp?.activate(options: [])
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) {
+                Self.postCmdV()
+            }
+        }
+    }
+
+    func pasteAllEntries(indices: [Int]) {
+        let batch = Array(indices.prefix(20).reversed())
+        guard !batch.isEmpty else { return }
+        let targetApp = targetApplication
+        dismiss()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.16) {
+            targetApp?.activate(options: [])
+            Self.pasteSequential(indices: batch, offset: 0)
+        }
+    }
+
+    private static func pasteSequential(indices: [Int], offset: Int) {
+        guard offset < indices.count else { return }
+        ScreenshotHistory.shared.copyEntry(at: indices[offset])
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) {
+            postCmdV()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.18) {
+                pasteSequential(indices: indices, offset: offset + 1)
+            }
+        }
+    }
+
+    private static func postCmdV() {
+        guard let source = CGEventSource(stateID: .hidSystemState),
+              let keyDown = CGEvent(keyboardEventSource: source, virtualKey: 9, keyDown: true),
+              let keyUp = CGEvent(keyboardEventSource: source, virtualKey: 9, keyDown: false) else {
+            return
+        }
+        keyDown.flags = .maskCommand
+        keyUp.flags = .maskCommand
+        keyDown.post(tap: .cghidEventTap)
+        keyUp.post(tap: .cghidEventTap)
     }
 
     func deleteEntry(index: Int) {
@@ -489,6 +540,19 @@ private final class HistoryPanelView: NSView, NSDraggingSource {
     private static let topBarHeight: CGFloat = 50
     private static let cornerRadius: CGFloat = 14
     private var trashButtonRect: NSRect = .zero
+    private var pasteAllButtonRect: NSRect = .zero
+    private var uniformCardButtonRect: NSRect = .zero
+    private var pendingSingleClickWorkItem: DispatchWorkItem?
+
+    private var isUniformCardShape: Bool {
+        get {
+            if UserDefaults.standard.object(forKey: "shelfUniformCardShape") == nil { return true }
+            return UserDefaults.standard.bool(forKey: "shelfUniformCardShape")
+        }
+        set {
+            UserDefaults.standard.set(newValue, forKey: "shelfUniformCardShape")
+        }
+    }
 
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -654,12 +718,28 @@ private final class HistoryPanelView: NSView, NSDraggingSource {
 
     private func layoutCards() {
         let count = filteredIndices.count
-        contentWidth = CGFloat(count) * Self.cardWidth
-            + CGFloat(max(count - 1, 0)) * Self.cardGap + Self.sidePadding * 2
-        cardRects = (0..<count).map { i in
-            let x = Self.sidePadding + CGFloat(i) * (Self.cardWidth + Self.cardGap)
-            let y = Self.topBarHeight + 8
-            return NSRect(x: x, y: y, width: Self.cardWidth, height: Self.cardHeight)
+        if isUniformCardShape {
+            contentWidth = CGFloat(count) * Self.cardWidth
+                + CGFloat(max(count - 1, 0)) * Self.cardGap + Self.sidePadding * 2
+            cardRects = (0..<count).map { i in
+                let x = Self.sidePadding + CGFloat(i) * (Self.cardWidth + Self.cardGap)
+                let y = Self.topBarHeight + 8
+                return NSRect(x: x, y: y, width: Self.cardWidth, height: Self.cardHeight)
+            }
+        } else {
+            var cursorX = Self.sidePadding
+            var rects: [NSRect] = []
+            rects.reserveCapacity(count)
+            for globalIdx in filteredIndices {
+                let entry = entries[globalIdx]
+                let aspect = entry.pixelHeight > 0 ? CGFloat(entry.pixelWidth) / CGFloat(entry.pixelHeight) : (Self.cardWidth / Self.cardHeight)
+                let w = min(max(Self.cardHeight * aspect, 110), 280)
+                let y = Self.topBarHeight + 8
+                rects.append(NSRect(x: cursorX, y: y, width: w, height: Self.cardHeight))
+                cursorX += w + Self.cardGap
+            }
+            contentWidth = max(cursorX - Self.cardGap + Self.sidePadding, Self.sidePadding * 2)
+            cardRects = rects
         }
     }
 
@@ -774,6 +854,34 @@ private final class HistoryPanelView: NSView, NSDraggingSource {
             y: tabY + (tabH - trashSize) / 2,
             width: trashSize, height: trashSize)
         trashButtonRect = trashRect
+
+        // Shelf action buttons to the left of trash button
+        let btnFont = NSFont.systemFont(ofSize: 11, weight: .medium)
+        let pasteTitle = "全部粘贴" as NSString
+        let pasteW = pasteTitle.size(withAttributes: [.font: btnFont]).width + 18
+        let pasteRect = NSRect(x: trashRect.minX - 10 - pasteW, y: tabY + 2, width: pasteW, height: 22)
+        pasteAllButtonRect = pasteRect
+        NSColor.white.withAlphaComponent(filteredIndices.isEmpty ? 0.05 : 0.14).setFill()
+        NSBezierPath(roundedRect: pasteRect, xRadius: 6, yRadius: 6).fill()
+        let pasteAttrs: [NSAttributedString.Key: Any] = [
+            .font: btnFont,
+            .foregroundColor: NSColor.white.withAlphaComponent(filteredIndices.isEmpty ? 0.3 : 0.88)
+        ]
+        let pasteSz = pasteTitle.size(withAttributes: pasteAttrs)
+        pasteTitle.draw(at: NSPoint(x: pasteRect.midX - pasteSz.width / 2, y: pasteRect.midY - pasteSz.height / 2), withAttributes: pasteAttrs)
+
+        let uniformTitle = (isUniformCardShape ? "统一卡片" : "原比例") as NSString
+        let uniformW = uniformTitle.size(withAttributes: [.font: btnFont]).width + 18
+        let uniformRect = NSRect(x: pasteRect.minX - 8 - uniformW, y: tabY + 2, width: uniformW, height: 22)
+        uniformCardButtonRect = uniformRect
+        (isUniformCardShape ? ToolbarLayout.accentColor.withAlphaComponent(0.75) : NSColor.white.withAlphaComponent(0.12)).setFill()
+        NSBezierPath(roundedRect: uniformRect, xRadius: 6, yRadius: 6).fill()
+        let uniformAttrs: [NSAttributedString.Key: Any] = [
+            .font: btnFont,
+            .foregroundColor: NSColor.white.withAlphaComponent(0.88)
+        ]
+        let uniformSz = uniformTitle.size(withAttributes: uniformAttrs)
+        uniformTitle.draw(at: NSPoint(x: uniformRect.midX - uniformSz.width / 2, y: uniformRect.midY - uniformSz.height / 2), withAttributes: uniformAttrs)
         if let trashIcon = NSImage(systemSymbolName: "trash", accessibilityDescription: L("Clear History"))?
             .withSymbolConfiguration(.init(pointSize: 12, weight: .medium)) {
             let tinted = trashIcon.copy() as! NSImage
@@ -1043,6 +1151,20 @@ private final class HistoryPanelView: NSView, NSDraggingSource {
             return
         }
 
+        if pasteAllButtonRect.contains(point) {
+            controller?.pasteAllEntries(indices: filteredIndices)
+            mouseDownCardIndex = -1
+            return
+        }
+
+        if uniformCardButtonRect.contains(point) {
+            isUniformCardShape.toggle()
+            layoutCards()
+            needsDisplay = true
+            mouseDownCardIndex = -1
+            return
+        }
+
         // Record for click/drag detection
         mouseDownPoint = point
         mouseDownCardIndex = cardRects.indices.first(where: { i in
@@ -1073,9 +1195,22 @@ private final class HistoryPanelView: NSView, NSDraggingSource {
         guard !isDragging, mouseDownCardIndex >= 0,
               mouseDownCardIndex < filteredIndices.count else { return }
 
-        // Click — copy to clipboard
+        // Double-click (or Cmd+Click): copy and immediately paste to previous app
         let globalIndex = filteredIndices[mouseDownCardIndex]
-        controller?.copyAndDismiss(index: globalIndex)
+        if event.clickCount >= 2 || event.modifierFlags.contains(.command) {
+            pendingSingleClickWorkItem?.cancel()
+            pendingSingleClickWorkItem = nil
+            controller?.copyAndPasteAndDismiss(index: globalIndex)
+            return
+        }
+
+        // Single-click: short debounce so a second click upgrades cleanly to paste
+        pendingSingleClickWorkItem?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            self?.controller?.copyAndDismiss(index: globalIndex)
+        }
+        pendingSingleClickWorkItem = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.18, execute: work)
     }
 
     override func rightMouseDown(with event: NSEvent) {

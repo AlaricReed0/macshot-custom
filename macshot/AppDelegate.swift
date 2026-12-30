@@ -363,6 +363,15 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
             name: .init("macshot.pinFromHistory"), object: nil
         )
 
+        // Screenshot shelf edge hover trigger (left/right middle edges + Option+Top)
+        ShelfTriggerMonitor.shared.isShelfCurrentlyOpen = { [weak self] in
+            self?.historyOverlayController != nil
+        }
+        ShelfTriggerMonitor.shared.onTrigger = { [weak self] in
+            self?.showHistoryOverlay()
+        }
+        ShelfTriggerMonitor.shared.start()
+
         // Check screen recording permission. If not yet granted, show the
         // custom onboarding window instead of letting macOS throw its own dialogs.
         PermissionOnboardingController.checkPermissionSync { [weak self] granted in
@@ -987,6 +996,11 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         HotkeyManager.applyMenuShortcut(for: .pinFromClipboard, to: pinClipboardItem)
         menu.addItem(pinClipboardItem)
 
+        let togglePinsItem = NSMenuItem(title: "隐藏 / 显示所有贴图", action: #selector(toggleAllPins), keyEquivalent: "")
+        togglePinsItem.target = self
+        togglePinsItem.image = NSImage(systemSymbolName: "eye.slash", accessibilityDescription: nil)
+        menu.addItem(togglePinsItem)
+
         menu.addItem(NSMenuItem.separator())
 
         let prefsItem = NSMenuItem(title: L("Settings..."), action: #selector(openSettings), keyEquivalent: ",")
@@ -1221,13 +1235,24 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         startCapture(fromMenu: fromMenu)
     }
 
+    @objc private func toggleAllPins() {
+        guard !pinControllers.isEmpty else { return }
+        let anyVisible = pinControllers.contains { $0.isPinVisible }
+        for pin in pinControllers {
+            pin.setPinHidden(anyVisible)
+        }
+    }
+
     @objc private func showHistoryOverlay() {
         if let existing = historyOverlayController {
             existing.dismiss()
             historyOverlayController = nil
             return
         }
+        let frontApp = NSWorkspace.shared.frontmostApplication
+        let targetApp = (frontApp?.bundleIdentifier != Bundle.main.bundleIdentifier) ? frontApp : nil
         let controller = HistoryOverlayController()
+        controller.targetApplication = targetApp
         controller.onDismiss = { [weak self] in
             self?.historyOverlayController = nil
         }
@@ -2342,9 +2367,17 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
                     let shouldCopy = ocrAction == 0 || ocrAction == 2
                     let shouldShowWindow = ocrAction == 0 || ocrAction == 1
 
-                    if shouldCopy && !result.copyText.isEmpty {
+                    let processedCopyText: String = {
+                        let trimmed = result.text.trimmingCharacters(in: .whitespacesAndNewlines)
+                        if !trimmed.isEmpty {
+                            return OCRTextPostprocessor.apply(result.text)
+                        }
+                        return result.qrCodes.map(\.value).joined(separator: "\n")
+                    }()
+
+                    if shouldCopy && !processedCopyText.isEmpty {
                         NSPasteboard.general.clearContents()
-                        NSPasteboard.general.setString(result.copyText, forType: .string)
+                        NSPasteboard.general.setString(processedCopyText, forType: .string)
                     }
 
                     if shouldShowWindow {

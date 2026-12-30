@@ -1,0 +1,107 @@
+name: Custom Offline Build
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: custom-offline-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-offline:
+    runs-on: macos-26
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Select Xcode
+        run: |
+          XC=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1)
+          if [ -z "$XC" ]; then XC=$(ls -d /Applications/Xcode*.app | sort -V | tail -1); fi
+          echo "Using $XC"
+          sudo xcode-select -s "$XC/Contents/Developer"
+          xcodebuild -version
+
+      - name: Cache SwiftPM dependencies
+        uses: actions/cache@v4
+        with:
+          path: ~/Library/Developer/Xcode/DerivedData/**/SourcePackages
+          key: ${{ runner.os }}-spm-${{ hashFiles('macshot.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
+          restore-keys: ${{ runner.os }}-spm-
+
+      - name: Build macshot Offline (Release)
+        run: |
+          set -o pipefail
+          xcodebuild \
+            -project macshot.xcodeproj \
+            -scheme macshot \
+            -configuration Release \
+            -derivedDataPath build-offline \
+            -destination 'platform=macOS' \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO \
+            SWIFT_ACTIVE_COMPILATION_CONDITIONS='$(inherited) OFFLINE' \
+            MACSHOT_BUNDLE_ID="com.sw33tlie.macshot.offline" \
+            MACSHOT_PRODUCT_NAME="macshot Offline" \
+            INFOPLIST_KEY_CFBundleDisplayName="macshot Offline" \
+            INFOPLIST_KEY_CFBundleName="macshot Offline" \
+            build \
+            | { grep -E "error:|\*\* BUILD" || true; }
+          exit ${PIPESTATUS[0]}
+
+      - name: Ad-hoc sign app bundle
+        run: |
+          APP="build-offline/Build/Products/Release/macshot Offline.app"
+          find "$APP/Contents" -name "*.xpc" -print0 | while IFS= read -r -d '' xpc; do
+            codesign --force --sign - "$xpc"
+          done
+          find "$APP/Contents" -name "*.app" -print0 | while IFS= read -r -d '' helper; do
+            codesign --force --sign - "$helper"
+          done
+          find "$APP/Contents" -name "*.dylib" -print0 | while IFS= read -r -d '' f; do
+            codesign --force --sign - "$f"
+          done
+          find "$APP/Contents" -name "*.framework" -print0 | while IFS= read -r -d '' f; do
+            codesign --force --sign - "$f"
+          done
+          codesign --force --sign - "$APP"
+          codesign --verify --deep --strict "$APP" || true
+
+      - name: Package DMG and ZIP
+        run: |
+          brew install create-dmg
+          APP="build-offline/Build/Products/Release/macshot Offline.app"
+          STAGING="/tmp/dmg-staging-offline"
+          rm -rf "$STAGING"
+          mkdir -p "$STAGING"
+          cp -R "$APP" "$STAGING/"
+
+          ditto -c -k --sequesterRsrc --keepParent "$APP" "macshot-Offline-Custom.app.zip"
+
+          create-dmg \
+            --volname "macshot Offline Custom" \
+            --background "assets/dmg-background.png" \
+            --window-pos 200 120 \
+            --window-size 600 400 \
+            --icon-size 100 \
+            --icon "macshot Offline.app" 150 185 \
+            --app-drop-link 450 185 \
+            --no-internet-enable \
+            --hide-extension "macshot Offline.app" \
+            "MacShot-Offline-Custom.dmg" \
+            "$STAGING" \
+            || [ $? -eq 2 ]
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: macshot-Offline-Custom
+          path: |
+            MacShot-Offline-Custom.dmg
+            macshot-Offline-Custom.app.zip
+          retention-days: 30

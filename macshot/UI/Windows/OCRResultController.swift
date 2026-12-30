@@ -9,7 +9,11 @@ class OCRResultController: NSObject {
     private var langPopup: NSPopUpButton?
     private var copyButton: NSButton?
     private var spinnerView: NSProgressIndicator?
+    private var stripNewlinesCheckbox: NSButton?
+    private var forceASCIICheckbox: NSButton?
+    private var alwaysOnTopCheckbox: NSButton?
 
+    private var rawOriginalText: String
     private var originalText: String
     private var qrCodes: [QRCodePayload]
     private var isShowingTranslation = false
@@ -19,10 +23,11 @@ class OCRResultController: NSObject {
     var onClose: (() -> Void)?
 
     init(text: String, image: NSImage?, qrCodes: [QRCodePayload] = []) {
-        self.originalText = text
+        self.rawOriginalText = text
+        self.originalText = OCRTextPostprocessor.apply(text)
         self.qrCodes = qrCodes
         super.init()
-        buildWindow(text: text, image: image, qrCodes: qrCodes)
+        buildWindow(text: self.originalText, image: image, qrCodes: qrCodes)
     }
 
     // MARK: - Build
@@ -46,7 +51,7 @@ class OCRResultController: NSObject {
             defer: false
         )
         panel.title = qrCodes.isEmpty ? L("Text Recognition") : L("Text & QR Recognition")
-        panel.level = .floating
+        panel.level = OCRTextPostprocessor.isAlwaysOnTopEnabled ? .floating : .normal
         panel.isReleasedWhenClosed = false
         panel.becomesKeyOnlyIfNeeded = false
         panel.hidesOnDeactivate = false
@@ -183,6 +188,32 @@ class OCRResultController: NSObject {
         let footer = NSView(frame: NSRect(x: rightX, y: 0, width: rightW, height: footerH))
         footer.autoresizingMask = [.width]
         cv.addSubview(footer)
+
+        let toggleStack = NSStackView(frame: NSRect(x: 12, y: (footerH - 24) / 2, width: rightW - 244, height: 24))
+        toggleStack.orientation = .horizontal
+        toggleStack.alignment = .centerY
+        toggleStack.spacing = 12
+        toggleStack.autoresizingMask = [.width]
+
+        let stripBtn = NSButton(checkboxWithTitle: "取消换行", target: self, action: #selector(togglePostprocessOption(_:)))
+        stripBtn.state = OCRTextPostprocessor.isStripNewlinesEnabled ? .on : .off
+        stripBtn.font = NSFont.systemFont(ofSize: 12)
+        toggleStack.addArrangedSubview(stripBtn)
+        self.stripNewlinesCheckbox = stripBtn
+
+        let asciiBtn = NSButton(checkboxWithTitle: "强制英文标点", target: self, action: #selector(togglePostprocessOption(_:)))
+        asciiBtn.state = OCRTextPostprocessor.isForceASCIIPunctuationEnabled ? .on : .off
+        asciiBtn.font = NSFont.systemFont(ofSize: 12)
+        toggleStack.addArrangedSubview(asciiBtn)
+        self.forceASCIICheckbox = asciiBtn
+
+        let pinBtn = NSButton(checkboxWithTitle: "置顶", target: self, action: #selector(toggleAlwaysOnTop(_:)))
+        pinBtn.state = OCRTextPostprocessor.isAlwaysOnTopEnabled ? .on : .off
+        pinBtn.font = NSFont.systemFont(ofSize: 12)
+        toggleStack.addArrangedSubview(pinBtn)
+        self.alwaysOnTopCheckbox = pinBtn
+
+        footer.addSubview(toggleStack)
 
         // Copy button (primary, right-aligned)
         let copyBtn = NSButton(title: L("Copy") + "  ⌘↩", target: self, action: #selector(copyAll))
@@ -342,6 +373,24 @@ class OCRResultController: NSObject {
     }
 
     // MARK: - Actions
+
+    @objc private func togglePostprocessOption(_ sender: NSButton) {
+        OCRTextPostprocessor.isStripNewlinesEnabled = (stripNewlinesCheckbox?.state == .on)
+        OCRTextPostprocessor.isForceASCIIPunctuationEnabled = (forceASCIICheckbox?.state == .on)
+        let processed = OCRTextPostprocessor.apply(rawOriginalText)
+        self.originalText = processed
+        guard !isShowingTranslation else { return }
+        let noTextMessage = L("(No text detected in the selected area)")
+        let display = processed.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? noTextMessage : processed
+        textView?.string = display
+        updateCharCount(for: processed)
+    }
+
+    @objc private func toggleAlwaysOnTop(_ sender: NSButton) {
+        let onTop = (sender.state == .on)
+        OCRTextPostprocessor.isAlwaysOnTopEnabled = onTop
+        window?.level = onTop ? .floating : .normal
+    }
 
     @objc private func copyAll() {
         let text = textView?.string ?? ""

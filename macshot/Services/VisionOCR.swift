@@ -306,3 +306,89 @@ final class OCRRecognitionSession: @unchecked Sendable {
         DispatchQueue.global(qos: .userInitiated).async { callback?(observations, error) }
     }
 }
+
+enum OCRTextPostprocessor {
+    static let stripNewlinesKey = "ocrStripNewlines"
+    static let forceASCIIPunctuationKey = "ocrForceASCIIPunctuation"
+    static let alwaysOnTopKey = "ocrAlwaysOnTop"
+
+    static var isStripNewlinesEnabled: Bool {
+        get { UserDefaults.standard.bool(forKey: stripNewlinesKey) }
+        set { UserDefaults.standard.set(newValue, forKey: stripNewlinesKey) }
+    }
+
+    static var isForceASCIIPunctuationEnabled: Bool {
+        get { UserDefaults.standard.bool(forKey: forceASCIIPunctuationKey) }
+        set { UserDefaults.standard.set(newValue, forKey: forceASCIIPunctuationKey) }
+    }
+
+    static var isAlwaysOnTopEnabled: Bool {
+        get {
+            if UserDefaults.standard.object(forKey: alwaysOnTopKey) == nil { return true }
+            return UserDefaults.standard.bool(forKey: alwaysOnTopKey)
+        }
+        set { UserDefaults.standard.set(newValue, forKey: alwaysOnTopKey) }
+    }
+
+    static func apply(
+        _ input: String,
+        stripNewlines: Bool = isStripNewlinesEnabled,
+        forceASCIIPunctuation: Bool = isForceASCIIPunctuationEnabled
+    ) -> String {
+        var result = input
+        if stripNewlines {
+            result = mergeHardNewlines(result)
+        }
+        if forceASCIIPunctuation {
+            result = replaceFullWidthPunctuation(result)
+        }
+        return result
+    }
+
+    private static func mergeHardNewlines(_ input: String) -> String {
+        let normalized = input.replacingOccurrences(of: "\r\n", with: "\n")
+        let paragraphs = normalized.components(separatedBy: "\n\n")
+        let merged = paragraphs.map { para -> String in
+            let lines = para
+                .components(separatedBy: "\n")
+                .map { $0.trimmingCharacters(in: .whitespaces) }
+                .filter { !$0.isEmpty }
+            guard var acc = lines.first else { return "" }
+            for next in lines.dropFirst() {
+                if needsSpaceBetween(acc.last, next.first) {
+                    acc += " " + next
+                } else {
+                    acc += next
+                }
+            }
+            return acc
+        }
+        return merged.joined(separator: "\n\n")
+    }
+
+    private static func needsSpaceBetween(_ left: Character?, _ right: Character?) -> Bool {
+        guard let l = left, let r = right else { return false }
+        let isASCIIWord: (Character) -> Bool = { ch in
+            ch.isASCII && (ch.isLetter || ch.isNumber)
+        }
+        return isASCIIWord(l) && isASCIIWord(r)
+    }
+
+    private static func replaceFullWidthPunctuation(_ input: String) -> String {
+        let mapping: [Character: String] = [
+            "，": ",", "。": ".", "！": "!", "？": "?", "；": ";", "：": ":",
+            "（": "(", "）": ")", "【": "[", "】": "]", "《": "<", "》": ">",
+            "“": "\"", "”": "\"", "‘": "'", "’": "'", "、": ",", "～": "~"
+        ]
+        var out = String()
+        out.reserveCapacity(input.count)
+        for ch in input {
+            if let mapped = mapping[ch] {
+                out.append(mapped)
+            } else {
+                out.append(ch)
+            }
+        }
+        return out
+    }
+}

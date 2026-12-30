@@ -244,6 +244,18 @@ class PinWindowController {
         delegate?.pinWindowDidClose(self)
     }
 
+    func setPinHidden(_ hidden: Bool) {
+        if hidden {
+            window?.orderOut(nil)
+        } else {
+            window?.orderFrontRegardless()
+        }
+    }
+
+    var isPinVisible: Bool {
+        window?.isVisible ?? false
+    }
+
     private func openInEditor() {
         DetachedEditorWindowController.open(image: image)
         close()
@@ -425,6 +437,10 @@ private class PinView: NSView {
     }
 
     override func mouseDown(with event: NSEvent) {
+        if event.clickCount == 2 && (UserDefaults.standard.object(forKey: "pinDoubleClickToClose") as? Bool ?? true) {
+            onClose?()
+            return
+        }
         let loc = convert(event.locationInWindow, from: nil)
         if let label = zoomLabel, !label.isHidden, label.frame.contains(loc) {
             onResetZoom?()
