@@ -427,12 +427,23 @@ final class HistoryOverlayController: NSObject, QLPreviewPanelDataSource, QLPrev
 
         menu.addItem(NSMenuItem.separator())
 
-        let deleteItem = ImageContextMenu.item(title: L("Delete"), symbolName: "trash", action: #selector(contextDelete(_:)), target: self, keyEquivalent: "\u{8}")
+        let removeShelfItem = ImageContextMenu.item(title: "从晾衣架移出（保留原图）", symbolName: "tray.and.arrow.up", action: #selector(contextRemoveFromShelf(_:)), target: self)
+        removeShelfItem.tag = globalIndex
+        menu.addItem(removeShelfItem)
+
+        let deleteItem = ImageContextMenu.item(title: "彻底删除文件", symbolName: "trash", action: #selector(contextDelete(_:)), target: self, keyEquivalent: "\u{8}")
         deleteItem.keyEquivalentModifierMask = []
         deleteItem.tag = globalIndex
         menu.addItem(deleteItem)
 
         NSMenu.popUpContextMenu(menu, with: NSApp.currentEvent!, for: view)
+    }
+
+    @objc private func contextRemoveFromShelf(_ sender: NSMenuItem) {
+        let entries = ScreenshotHistory.shared.entries
+        guard sender.tag >= 0, sender.tag < entries.count else { return }
+        ShelfTriggerMode.removeFromShelf(id: entries[sender.tag].id)
+        contentView?.loadEntries()
     }
 
     @objc private func contextCopy(_ sender: NSMenuItem) { copyAndDismiss(index: sender.tag) }
@@ -567,6 +578,9 @@ private final class HistoryPanelView: NSView, NSDraggingSource {
     private var trashButtonRect: NSRect = .zero
     private var pasteAllButtonRect: NSRect = .zero
     private var uniformCardButtonRect: NSRect = .zero
+    private var archiveToggleButtonRect: NSRect = .zero
+    private var openFolderButtonRect: NSRect = .zero
+    private var isArchiveMode: Bool = false
     private var pendingSingleClickWorkItem: DispatchWorkItem?
 
     private var isUniformCardShape: Bool {
@@ -729,9 +743,14 @@ private final class HistoryPanelView: NSView, NSDraggingSource {
     }
 
     private func applyFilter() {
-        filteredIndices = entries.enumerated().compactMap { (i, entry) in
-            activeFilter.matches(entry) ? i : nil
+        let matched = entries.enumerated().compactMap { (i, entry) -> Int? in
+            guard activeFilter.matches(entry) else { return nil }
+            if !isArchiveMode && !ShelfTriggerMode.shouldShowOnShelf(entry) {
+                return nil
+            }
+            return i
         }
+        filteredIndices = isArchiveMode ? matched : Array(matched.prefix(ShelfTriggerMode.maxDisplayCount))
         scrollOffset = 0
         // Default keyboard focus to the leftmost (most recent) card so the user
         // can immediately arrow/Enter without moving the mouse.
@@ -907,6 +926,25 @@ private final class HistoryPanelView: NSView, NSDraggingSource {
         ]
         let uniformSz = uniformTitle.size(withAttributes: uniformAttrs)
         uniformTitle.draw(at: NSPoint(x: uniformRect.midX - uniformSz.width / 2, y: uniformRect.midY - uniformSz.height / 2), withAttributes: uniformAttrs)
+
+        // Left-side shelf/archive mode switcher + open archive folder
+        let archiveTitle = (isArchiveMode ? "返回晾衣架" : "历史存档") as NSString
+        let archiveW = archiveTitle.size(withAttributes: [.font: btnFont]).width + 18
+        let archiveRect = NSRect(x: Self.sidePadding, y: tabY + 2, width: archiveW, height: 22)
+        archiveToggleButtonRect = archiveRect
+        (isArchiveMode ? ToolbarLayout.accentColor.withAlphaComponent(0.8) : NSColor.white.withAlphaComponent(0.12)).setFill()
+        NSBezierPath(roundedRect: archiveRect, xRadius: 6, yRadius: 6).fill()
+        let archiveSz = archiveTitle.size(withAttributes: uniformAttrs)
+        archiveTitle.draw(at: NSPoint(x: archiveRect.midX - archiveSz.width / 2, y: archiveRect.midY - archiveSz.height / 2), withAttributes: uniformAttrs)
+
+        let folderTitle = "存档目录" as NSString
+        let folderW = folderTitle.size(withAttributes: [.font: btnFont]).width + 16
+        let folderRect = NSRect(x: archiveRect.maxX + 8, y: tabY + 2, width: folderW, height: 22)
+        openFolderButtonRect = folderRect
+        NSColor.white.withAlphaComponent(0.10).setFill()
+        NSBezierPath(roundedRect: folderRect, xRadius: 6, yRadius: 6).fill()
+        let folderSz = folderTitle.size(withAttributes: uniformAttrs)
+        folderTitle.draw(at: NSPoint(x: folderRect.midX - folderSz.width / 2, y: folderRect.midY - folderSz.height / 2), withAttributes: uniformAttrs)
         if let trashIcon = NSImage(systemSymbolName: "trash", accessibilityDescription: L("Clear History"))?
             .withSymbolConfiguration(.init(pointSize: 12, weight: .medium)) {
             let tinted = trashIcon.copy() as! NSImage
@@ -1169,9 +1207,31 @@ private final class HistoryPanelView: NSView, NSDraggingSource {
             }
         }
 
-        // Trash button — clear all history with confirmation
+        // Trash button — clear shelf only (keep archive files) in shelf mode,
+        // or confirm deleting files when viewing the archive.
         if trashButtonRect.insetBy(dx: -4, dy: -4).contains(point) {
-            controller?.confirmClearHistory()
+            if isArchiveMode {
+                controller?.confirmClearHistory()
+            } else {
+                ShelfTriggerMode.clearShelf()
+                hoveredIndex = -1
+                applyFilter()
+            }
+            mouseDownCardIndex = -1
+            return
+        }
+
+        if archiveToggleButtonRect.contains(point) {
+            isArchiveMode.toggle()
+            hoveredIndex = -1
+            applyFilter()
+            mouseDownCardIndex = -1
+            return
+        }
+
+        if openFolderButtonRect.contains(point) {
+            controller?.dismiss()
+            NSWorkspace.shared.open(ScreenshotHistory.shared.storageDirectoryURL)
             mouseDownCardIndex = -1
             return
         }

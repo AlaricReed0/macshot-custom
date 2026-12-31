@@ -10,6 +10,9 @@ enum ShelfTriggerMode: String, CaseIterable {
     static let defaultsKey = "shelfTriggerMode"
     static let widthPercentKey = "shelfTriggerWidthPercent"
     static let delayMsKey = "shelfTriggerDelayMs"
+    static let maxCountKey = "shelfMaxDisplayCount"
+    static let clearedAtKey = "shelfClearedAtTimestamp"
+    static let removedIDsKey = "shelfRemovedEntryIDs"
 
     var displayName: String {
         switch self {
@@ -54,6 +57,46 @@ enum ShelfTriggerMode: String, CaseIterable {
         set {
             UserDefaults.standard.set(min(max(newValue, 40), 500), forKey: delayMsKey)
         }
+    }
+
+    /// Maximum number of cards displayed on the screenshot shelf (1–50, default 15).
+    static var maxDisplayCount: Int {
+        get {
+            let stored = UserDefaults.standard.integer(forKey: maxCountKey)
+            return stored == 0 ? 15 : min(max(stored, 1), 50)
+        }
+        set {
+            UserDefaults.standard.set(min(max(newValue, 1), 50), forKey: maxCountKey)
+        }
+    }
+
+    static var clearedAt: Date? {
+        let ts = UserDefaults.standard.double(forKey: clearedAtKey)
+        return ts > 0 ? Date(timeIntervalSince1970: ts) : nil
+    }
+
+    static var removedIDs: Set<String> {
+        Set(UserDefaults.standard.stringArray(forKey: removedIDsKey) ?? [])
+    }
+
+    static func clearShelf() {
+        UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: clearedAtKey)
+    }
+
+    static func removeFromShelf(id: String) {
+        var ids = removedIDs
+        ids.insert(id)
+        if ids.count > 500 {
+            ids = Set(ids.suffix(200))
+        }
+        UserDefaults.standard.set(Array(ids), forKey: removedIDsKey)
+    }
+
+    static func shouldShowOnShelf(_ entry: HistoryEntry) -> Bool {
+        if let cleared = clearedAt, entry.effectiveSortDate <= cleared {
+            return false
+        }
+        return !removedIDs.contains(entry.id)
     }
 }
 

@@ -165,6 +165,8 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
     private var shelfWidthSlider: NSSlider!
     private var shelfWidthLabel: NSTextField!
     private var shelfDelayPopup: NSPopUpButton!
+    private var shelfMaxCountField: NSTextField!
+    private var shelfMaxCountStepper: NSStepper!
     private var languagePopup: NSPopUpButton!
 
     var onHotkeyChanged: (() -> Void)?
@@ -1231,9 +1233,32 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
         shelfDelayPopup.action = #selector(shelfDelayChanged(_:))
         stack.addArrangedSubview(labeledRow("悬停延迟:", controls: [shelfDelayPopup]))
 
+        shelfMaxCountField = NSTextField()
+        shelfMaxCountField.isEditable = false
+        shelfMaxCountField.isSelectable = false
+        shelfMaxCountField.isBezeled = true
+        shelfMaxCountField.alignment = .center
+        shelfMaxCountField.integerValue = ShelfTriggerMode.maxDisplayCount
+        shelfMaxCountField.widthAnchor.constraint(equalToConstant: 48).isActive = true
+
+        shelfMaxCountStepper = NSStepper()
+        shelfMaxCountStepper.minValue = 1
+        shelfMaxCountStepper.maxValue = 50
+        shelfMaxCountStepper.increment = 1
+        shelfMaxCountStepper.valueWraps = false
+        shelfMaxCountStepper.integerValue = ShelfTriggerMode.maxDisplayCount
+        shelfMaxCountStepper.target = self
+        shelfMaxCountStepper.action = #selector(shelfMaxCountChanged(_:))
+
+        let shelfMaxNote = NSTextField(labelWithString: "张（清空架子不删原图，可在「历史存档」找回）")
+        shelfMaxNote.font = .systemFont(ofSize: 11)
+        shelfMaxNote.textColor = .secondaryLabelColor
+        stack.addArrangedSubview(labeledRow("最多展示数量:", controls: [shelfMaxCountField, shelfMaxCountStepper, shelfMaxNote]))
+
         let shelfHint = NSTextField(wrappingLabelWithString: "晾衣架会自动在当前鼠标所在屏幕顶部滑出；主副屏相邻拼缝处不触发侧边，建议使用屏幕外侧边缘、顶部居中或快捷键 ⌘⇧H。")
         shelfHint.font = .systemFont(ofSize: 11)
         shelfHint.textColor = .secondaryLabelColor
+        shelfHint.preferredMaxLayoutWidth = 380
         stack.addArrangedSubview(shelfHint)
         stack.setCustomSpacing(20, after: stack.arrangedSubviews.last!)
 
@@ -3292,6 +3317,13 @@ class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSWindowD
     @objc private func shelfDelayChanged(_ sender: NSPopUpButton) {
         guard let ms = sender.selectedItem?.representedObject as? Int else { return }
         ShelfTriggerMode.delayMs = ms
+    }
+
+    @objc private func shelfMaxCountChanged(_ sender: NSStepper) {
+        let count = sender.integerValue
+        ShelfTriggerMode.maxDisplayCount = count
+        shelfMaxCountField.integerValue = ShelfTriggerMode.maxDisplayCount
+        shelfMaxCountStepper.integerValue = ShelfTriggerMode.maxDisplayCount
     }
 
     @objc private func scrollMaxHeightChanged(_ sender: NSStepper) {

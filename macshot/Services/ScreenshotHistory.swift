@@ -37,6 +37,8 @@ final class ScreenshotHistory {
     typealias IndexEntry = HistoryRecord
     private(set) var entries: [HistoryEntry] = []
     private let historyDir: URL
+
+    var storageDirectoryURL: URL { historyDir }
     private let storage: HistoryStorage
     private var committedRecords: [HistoryRecord]
     private var pendingRecords: [String: HistoryRecord] = [:]
