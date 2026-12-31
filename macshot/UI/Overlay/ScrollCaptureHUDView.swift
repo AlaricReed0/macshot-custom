@@ -157,6 +157,7 @@ class ScrollCaptureHUDPanel: NSPanel {
         level = NSWindow.Level(258)
         isMovableByWindowBackground = false
         hidesOnDeactivate = false
+        sharingType = .none
 
         let container = NSView()
         contentView = container

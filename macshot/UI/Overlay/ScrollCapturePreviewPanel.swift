@@ -53,6 +53,7 @@ class ScrollCapturePreviewPanel: NSPanel {
         backgroundColor = .clear
         hasShadow = true
         level = NSWindow.Level(rawValue: overlayLevel - 1)  // below overlay so HUD/stop button stays clickable
+        sharingType = .none
         ignoresMouseEvents = true
         isReleasedWhenClosed = false
 

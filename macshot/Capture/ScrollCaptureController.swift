@@ -86,6 +86,7 @@ final class ScrollCaptureController {
     private var autoScrollAxis: ScrollAxis = .vertical
     /// Synthetic wheel sign (+1 = up/left, -1 = down/right by default).
     private var autoScrollSign: Int32 = -1
+    private var didAttemptSignCalibration: Bool = false
     private var awaitingDirectionGuide: Bool = false
     private var hasLastManualDirection: Bool = false
     private var lastManualAxis: ScrollAxis = .vertical
@@ -517,6 +518,7 @@ final class ScrollCaptureController {
         pendingCaptureTask?.cancel()
         consecutiveZeroShifts = 0
         matchNotFoundCount = 0
+        didAttemptSignCalibration = false
         autoScrollActive = true
         onAutoScrollStarted?()
 
@@ -524,26 +526,24 @@ final class ScrollCaptureController {
 
         activateTargetApp()
 
-        let linesPerTick: Int32
+        // Use pixel-based scroll steps scaled to the capture region (~15%-28% per burst)
+        // so every consecutive frame keeps 70%+ overlap regardless of app line-height.
+        let axisSpan = autoScrollAxis == .horizontal ? captureRect.width : captureRect.height
+        let targetFraction: CGFloat
         switch autoScrollSpeed {
-        case 1: linesPerTick = 1
-        case 2: linesPerTick = 1
-        case 4: linesPerTick = 2
-        default: linesPerTick = 1
+        case 1: targetFraction = 0.14
+        case 2: targetFraction = 0.20
+        case 4: targetFraction = 0.30
+        default: targetFraction = 0.24
         }
-
-        let burstCount: Int
-        switch autoScrollSpeed {
-        case 1: burstCount = 1
-        case 2: burstCount = 2
-        case 4: burstCount = 4
-        default: burstCount = 3
-        }
+        let totalPixels = max(24, min(Int32(axisSpan * targetFraction), 240))
+        let burstCount = 2
+        let pixelsPerTick = max(12, totalPixels / Int32(burstCount))
 
         autoScrollTask = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: 300_000_000)
+            try? await Task.sleep(nanoseconds: 280_000_000)
             guard let self = self, self.isActive, self.autoScrollActive else { return }
-            await self.autoScrollLoop(linesPerTick: linesPerTick, burstCount: burstCount)
+            await self.autoScrollLoop(pixelsPerTick: pixelsPerTick, burstCount: burstCount)
         }
     }
 
@@ -551,38 +551,24 @@ final class ScrollCaptureController {
     /// `autoScrollAxis` wheel. Stops the session (delivering the image) after
     /// too many failed matches, at the length limit, or when the page stops
     /// moving. No return value.
-    /// - Parameters:
-    ///   - linesPerTick: lines per synthetic wheel event.
-    ///   - burstCount: wheel events posted before each settled capture.
-    private func autoScrollLoop(linesPerTick: Int32, burstCount: Int) async {
+    private func autoScrollLoop(pixelsPerTick: Int32, burstCount: Int) async {
         while isActive && autoScrollActive && !Task.isCancelled {
-            // captureAndCompare: settle, capture, compare, stitch.
-            // `isCapturing` serializes this against a manual settledCapture
-            // that may still be running — both mutate the stitcher and
-            // stripCount around their suspension points.
             if isCapturing {
                 try? await Task.sleep(nanoseconds: 20_000_000)
                 continue
             }
-            // Post scroll event(s): wheel 1 is vertical, wheel 2 horizontal,
-            // signed by user's initial scroll/arrow-key direction guide.
             let horizontal = autoScrollAxis == .horizontal
-            let signedTick = autoScrollSign * linesPerTick
+            let signedPixels = autoScrollSign * pixelsPerTick
             for _ in 0..<burstCount {
-                if let event = CGEvent(scrollWheelEvent2Source: nil, units: .line, wheelCount: horizontal ? 2 : 1,
-                                       wheel1: horizontal ? 0 : signedTick,
-                                       wheel2: horizontal ? signedTick : 0, wheel3: 0) {
-                    // Post at the session tap, not the HID tap. Mouse utilities
-                    // such as Mac Mouse Fix and LinearMouse rewrite wheel
-                    // events at the HID tap and would apply the user's "reverse
-                    // direction" setting to this synthetic event too, scrolling
-                    // the page up instead of down, or left instead of right (#186).
+                if let event = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: horizontal ? 2 : 1,
+                                       wheel1: horizontal ? 0 : signedPixels,
+                                       wheel2: horizontal ? signedPixels : 0, wheel3: 0) {
                     event.post(tap: .cgSessionEventTap)
                 }
             }
 
             // Let the target window repaint before settling
-            try? await Task.sleep(nanoseconds: 40_000_000)
+            try? await Task.sleep(nanoseconds: 50_000_000)
 
             isCapturing = true
             let success = await captureAndCompare(automatic: true)
@@ -591,6 +577,14 @@ final class ScrollCaptureController {
             guard isActive, autoScrollActive, !Task.isCancelled else { return }
             if !success {
                 matchNotFoundCount += 1
+                // Closed-loop direction self-calibration: if the first 2 ticks fail to
+                // append (e.g. inverted by system natural scroll or mouse driver), flip once.
+                if !didAttemptSignCalibration && !hasScrolledOnce && matchNotFoundCount == 2 {
+                    didAttemptSignCalibration = true
+                    autoScrollSign = -autoScrollSign
+                    matchNotFoundCount = 0
+                    continue
+                }
                 if matchNotFoundCount >= maxMatchNotFound {
                     stopSession()
                     return
@@ -736,6 +730,11 @@ final class ScrollCaptureController {
         if stitcher?.axis == nil {
             scrolledX += abs(dx)
             scrolledY += abs(dy)
+            if scrolledY >= 24 && scrolledY > scrolledX * 2.0 {
+                stitcher?.forceAxis(.vertical)
+            } else if scrolledX >= 24 && scrolledX > scrolledY * 2.0 {
+                stitcher?.forceAxis(.horizontal)
+            }
         }
         pendingCaptureTask?.cancel()
         lastScrollEventTime = ProcessInfo.processInfo.systemUptime
