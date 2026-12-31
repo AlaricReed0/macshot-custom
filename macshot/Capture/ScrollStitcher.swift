@@ -397,14 +397,13 @@ final class ScrollStitcher {
         // of the frame, too little to tell a sidebar from content (Stack
         // Overflow: the left edge of a code block). Then a column must be
         // judged fixed twice in a row before it is filled.
+        let strict = bottomRows * 2 > frameHeight
         var fill = [Bool](repeating: false, count: width), carry = [Bool](repeating: false, count: width)
         for x in 0..<width {
             let previous = sideScores[x]
             sideScores[x] = 0.5 * previous + (fixedNow[x] ? 0.5 : -0.5)
-            // Require strong multi-frame evidence before filling a sidebar so
-            // indented paragraphs or sparse left margins never get erased (#custom).
-            fill[x] = fixedNow[x] && (diverging[x] || previous > 0.65)
-            carry[x] = false
+            fill[x] = fixedNow[x] && (diverging[x] || (strict ? previous > 0.2 : previous > -0.6))
+            carry[x] = fixedNow[x] ? !fill[x] : (!strict && previous > 0.7)
         }
         func runs(_ flags: [Bool]) -> [Range<Int>] {
             var ranges: [Range<Int>] = []

@@ -76,11 +76,11 @@ final class CustomFeaturesTests: XCTestCase {
         ) else {
             return XCTFail("Failed to allocate world context")
         }
-        cg.setFillColor(NSColor.white.cgColor)
+        cg.setFillColor(CGColor(red: 1, green: 1, blue: 1, alpha: 1))
         cg.fill(CGRect(x: 0, y: 0, width: width, height: height))
 
-        // Top section: right-side bars only (left side empty, y=0..560 in CG bottom-up = top in screen)
-        cg.setFillColor(NSColor.black.cgColor)
+        // Top section: right-side bars only (left side empty, top-left rows 42..510)
+        cg.setFillColor(CGColor(red: 0, green: 0, blue: 0, alpha: 1))
         for i in 0..<10 {
             let y = height - 60 - i * 50
             cg.fill(CGRect(x: 240, y: y, width: 200, height: 18))
@@ -106,7 +106,7 @@ final class CustomFeaturesTests: XCTestCase {
         let rep = NSBitmapImageRep(cgImage: out)
         guard let data = rep.bitmapData else { return XCTFail("No bitmap data") }
         var darkOnLeft = 0
-        for row in 650..<min(out.height, 1100) {
+        for row in 600..<out.height {
             for col in 24..<180 {
                 if data[row * rep.bytesPerRow + col * 4] < 128 { darkOnLeft += 1 }
             }
