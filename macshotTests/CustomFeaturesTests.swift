@@ -1,5 +1,5 @@
+import CoreGraphics
 import XCTest
-@testable import macshot
 
 final class CustomFeaturesTests: XCTestCase {
 
