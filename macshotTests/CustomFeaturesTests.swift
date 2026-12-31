@@ -66,4 +66,51 @@ final class CustomFeaturesTests: XCTestCase {
         stitcher.forceAxis(.vertical)
         XCTAssertEqual(stitcher.axis, .vertical)
     }
+
+    func testIndentedQuotesFollowedByFullWidthArticleDoesNotEraseLeftSide() {
+        let width = 480, height = 1200
+        let cs = CGColorSpaceCreateDeviceRGB()
+        guard let cg = CGContext(
+            data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+            space: cs, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else {
+            return XCTFail("Failed to allocate world context")
+        }
+        cg.setFillColor(NSColor.white.cgColor)
+        cg.fill(CGRect(x: 0, y: 0, width: width, height: height))
+
+        // Top section: right-side bars only (left side empty, y=0..560 in CG bottom-up = top in screen)
+        cg.setFillColor(NSColor.black.cgColor)
+        for i in 0..<10 {
+            let y = height - 60 - i * 50
+            cg.fill(CGRect(x: 240, y: y, width: 200, height: 18))
+        }
+        // Bottom section: full-width bars starting at x=24 (must NOT be erased by sideFill)
+        for i in 0..<12 {
+            let y = height - 620 - i * 44
+            cg.fill(CGRect(x: 24, y: y, width: 420, height: 18))
+        }
+        guard let world = cg.makeImage(),
+              let first = world.cropping(to: CGRect(x: 0, y: 0, width: width, height: 420)) else {
+            return XCTFail("Failed to crop first frame")
+        }
+
+        let stitcher = ScrollCaptureStitcher(firstFrame: first)
+        stitcher.forceAxis(.vertical)
+        for y in stride(from: 70, through: 770, by: 70) {
+            if let f = world.cropping(to: CGRect(x: 0, y: y, width: width, height: 420)) {
+                _ = stitcher.add(f, preferredAxis: .vertical)
+            }
+        }
+        let out = stitcher.finish()
+        let rep = NSBitmapImageRep(cgImage: out)
+        guard let data = rep.bitmapData else { return XCTFail("No bitmap data") }
+        var darkOnLeft = 0
+        for row in 650..<min(out.height, 1100) {
+            for col in 24..<180 {
+                if data[row * rep.bytesPerRow + col * 4] < 128 { darkOnLeft += 1 }
+            }
+        }
+        XCTAssertGreaterThan(darkOnLeft, 500, "Left-aligned content must not be erased by sideFill")
+    }
 }

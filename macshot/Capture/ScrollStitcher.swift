@@ -150,13 +150,10 @@ final class ScrollStitcher {
         let fill = handlesPinnedContent ? sideFill(for: match, width: frame.width, frameHeight: frame.height)
             : (judged: [], carried: [])
         let sides = handlesPinnedContent ? (fill.judged
-            // Under a tall pinned panel sides are misjudged more easily; there,
-            // fill only what stayed put. A side moving at its own rate (x.com's
-            // right column catching up) must still be filled, as it is
-            // elsewhere.
+            // Only fill columns that are genuinely static in this strip so
+            // left-aligned paragraphs appearing after indented quotes never get erased.
             .flatMap { columns in
-                bottomRows * 2 > frame.height && !match.divergentSides.contains(where: { $0.overlaps(columns) })
-                    ? Self.staticColumns(columns, rows: stripRows, frame: frame, previous: previousFrame) : [columns]
+                Self.staticColumns(columns, rows: stripRows, frame: frame, previous: previousFrame)
             }
             // A long-standing sidebar this pair missed is filled only if the
             // strip stayed put across it; content scrolling into those
@@ -400,17 +397,14 @@ final class ScrollStitcher {
         // of the frame, too little to tell a sidebar from content (Stack
         // Overflow: the left edge of a code block). Then a column must be
         // judged fixed twice in a row before it is filled.
-        let strict = bottomRows * 2 > frameHeight
         var fill = [Bool](repeating: false, count: width), carry = [Bool](repeating: false, count: width)
         for x in 0..<width {
             let previous = sideScores[x]
             sideScores[x] = 0.5 * previous + (fixedNow[x] ? 0.5 : -0.5)
-            fill[x] = fixedNow[x] && (diverging[x] || (strict ? previous > 0.2 : previous > -0.6))
-            // Long a sidebar but missed by this pair, or judged fixed now
-            // against a history of scrolling (x.com's right column the moment
-            // it sticks, its footer at the bottom of the frame): filled only
-            // where the strip proves it stayed put.
-            carry[x] = fixedNow[x] ? !fill[x] : (!strict && previous > 0.7)
+            // Require strong multi-frame evidence before filling a sidebar so
+            // indented paragraphs or sparse left margins never get erased (#custom).
+            fill[x] = fixedNow[x] && (diverging[x] || previous > 0.65)
+            carry[x] = false
         }
         func runs(_ flags: [Bool]) -> [Range<Int>] {
             var ranges: [Range<Int>] = []
