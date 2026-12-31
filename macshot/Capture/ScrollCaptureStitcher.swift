@@ -147,6 +147,14 @@ final class ScrollCaptureStitcher {
         return horizontal.add(flipped, pointer: pointer.map(Self.transposed))
     }
 
+    /// Explicitly lock the stitcher to a known axis (e.g. from user direction guide)
+    /// so vertical captures (like chat logs) can never be mislocked horizontally.
+    func forceAxis(_ decided: ScrollAxis) {
+        if axis == nil {
+            lock(decided)
+        }
+    }
+
     /// Decides the axis and drops the other stitcher, freeing its images.
     /// - Parameter decided: the axis whose stitcher appended first.
     private func lock(_ decided: ScrollAxis) {

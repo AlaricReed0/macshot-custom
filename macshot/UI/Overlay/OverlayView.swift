@@ -850,6 +850,7 @@ class OverlayView: NSView {
     var scrollCapturePixelSize: CGSize = .zero
     var scrollCaptureMaxHeight: Int = 0
     var scrollCaptureAutoScrolling: Bool = false
+    var scrollCaptureGuideWaiting: Bool = false
     private var scrollCaptureHUDPanel: ScrollCaptureHUDPanel?
     private var scrollCaptureMouseTap: CFMachPort?
     private var scrollCaptureMouseTapSource: CFRunLoopSource?
@@ -898,6 +899,7 @@ class OverlayView: NSView {
         scrollCaptureStripCount = 0
         scrollCapturePixelSize = .zero
         scrollCaptureAutoScrolling = false
+        scrollCaptureGuideWaiting = false
 
         activateAppUnderSelection()
         window?.ignoresMouseEvents = true
@@ -989,6 +991,7 @@ class OverlayView: NSView {
         scrollCaptureStripCount = 0
         scrollCapturePixelSize = .zero
         scrollCaptureAutoScrolling = false
+        scrollCaptureGuideWaiting = false
 
         if let m = scrollCaptureKeyMonitor { NSEvent.removeMonitor(m); scrollCaptureKeyMonitor = nil }
         if let m = scrollCaptureLocalKeyMonitor { NSEvent.removeMonitor(m); scrollCaptureLocalKeyMonitor = nil }
@@ -1014,7 +1017,8 @@ class OverlayView: NSView {
             pixelSize: scrollCapturePixelSize,
             backingScale: window?.backingScaleFactor ?? 2,
             maxScrollHeight: scrollCaptureMaxHeight,
-            autoScrolling: scrollCaptureAutoScrolling)
+            autoScrolling: scrollCaptureAutoScrolling,
+            awaitingGuide: scrollCaptureGuideWaiting)
         if let win = window {
             scrollCaptureHUDPanel?.position(relativeTo: selectionRect, in: win)
         }

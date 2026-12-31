@@ -3624,7 +3624,9 @@ extension AppDelegate: OverlayWindowControllerDelegate {
 
         scrollCaptureCopyRequested = false
         let scc = ScrollCaptureController(captureRect: rect, screen: screen)
-        scc.excludedWindowIDs = overlayControllers.map { $0.windowNumber }
+        let currentWinID = controller.windowNumber
+        let otherWinIDs = overlayControllers.map { $0.windowNumber }.filter { $0 != currentWinID }
+        scc.excludedWindowIDs = [currentWinID] + otherWinIDs
         scrollCaptureController = scc
 
         // Read max height for the overlay HUD progress bar
@@ -3655,6 +3657,12 @@ extension AppDelegate: OverlayWindowControllerDelegate {
                 stripCount: scc.stripCount, pixelSize: scc.stitchedPixelSize,
                 autoScrolling: true)
         }
+        scc.onGuideWaitingChanged = { [weak self, weak controller] waiting in
+            guard let self = self, let scc = self.scrollCaptureController else { return }
+            controller?.updateScrollCaptureProgress(
+                stripCount: scc.stripCount, pixelSize: scc.stitchedPixelSize,
+                autoScrolling: scc.autoScrollActive, awaitingGuide: waiting)
+        }
         scc.onSessionDone = { [weak self] finalImage in
             self?.handleScrollCaptureCompleted(finalImage: finalImage)
         }
@@ -3684,6 +3692,7 @@ extension AppDelegate: OverlayWindowControllerDelegate {
         captureController?.onStripAdded = nil
         captureController?.onPreviewUpdated = nil
         captureController?.onAutoScrollStarted = nil
+        captureController?.onGuideWaitingChanged = nil
         captureController?.onSessionDone = nil
         captureController?.cancelSession()
         scrollCapturePreviewPanel?.close()

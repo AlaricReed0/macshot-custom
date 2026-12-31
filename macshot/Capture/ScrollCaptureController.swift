@@ -120,7 +120,9 @@ final class ScrollCaptureController {
 
     // CGWindowList capture config
     private var targetWindowID: CGWindowID = kCGNullWindowID
+    private var targetWindowBoundsCG: CGRect = .zero
     private var captureRectCG: CGRect = .zero  // CG coordinates (top-left origin)
+    var onGuideWaitingChanged: ((Bool) -> Void)?
 
     // MARK: - Init
 
@@ -244,11 +246,10 @@ final class ScrollCaptureController {
         awaitingDirectionGuide = true
         autoScrollActive = true
         onAutoScrollStarted?()
+        onGuideWaitingChanged?(true)
 
-        let primaryScreenH = NSScreen.screens.first?.frame.height ?? screen.frame.height
-        let cursorX = captureRect.midX
-        let cursorY = primaryScreenH - captureRect.midY
-        CGWarpMouseCursorPosition(CGPoint(x: cursorX, y: cursorY))
+        let cursorCG = scrollCursorPointCG()
+        CGWarpMouseCursorPosition(cursorCG)
         activateTargetApp()
 
         removeDirectionGuideMonitors()
@@ -267,21 +268,13 @@ final class ScrollCaptureController {
             if self?.handleGuideKeyEvent(event) == true { return nil }
             return event
         }
-
-        // Fallback: if user didn't nudge within 1.5s, start scrolling downward automatically
-        guideFallbackTimer?.invalidate()
-        guideFallbackTimer = Timer.scheduledTimer(withTimeInterval: 1.5, repeats: false) { [weak self] _ in
-            MainActor.assumeIsolated {
-                guard let self, self.isActive, self.awaitingDirectionGuide else { return }
-                self.lockGuidedDirection(axis: self.stitcher?.axis ?? .vertical, sign: -1)
-            }
-        }
     }
 
     private func removeDirectionGuideMonitors() {
         awaitingDirectionGuide = false
         guideFallbackTimer?.invalidate()
         guideFallbackTimer = nil
+        onGuideWaitingChanged?(false)
         if let m = guideScrollMonitorGlobal { NSEvent.removeMonitor(m); guideScrollMonitorGlobal = nil }
         if let m = guideScrollMonitorLocal  { NSEvent.removeMonitor(m); guideScrollMonitorLocal  = nil }
         if let m = guideKeyMonitorGlobal { NSEvent.removeMonitor(m); guideKeyMonitorGlobal = nil }
@@ -292,7 +285,7 @@ final class ScrollCaptureController {
         guard isActive, awaitingDirectionGuide else { return }
         let dx = event.scrollingDeltaX
         let dy = event.scrollingDeltaY
-        guard abs(dx) >= 0.4 || abs(dy) >= 0.4 else { return }
+        guard abs(dx) >= 0.8 || abs(dy) >= 0.8 else { return }
         if abs(dx) > abs(dy) {
             lockGuidedDirection(axis: .horizontal, sign: dx >= 0 ? 1 : -1)
         } else {
@@ -317,6 +310,7 @@ final class ScrollCaptureController {
         } else {
             autoScrollAxis = axis
             autoScrollSign = sign
+            stitcher?.forceAxis(axis)
         }
         return true
     }
@@ -325,26 +319,32 @@ final class ScrollCaptureController {
         awaitingDirectionGuide = false
         guideFallbackTimer?.invalidate()
         guideFallbackTimer = nil
+        onGuideWaitingChanged?(false)
         // Keep arrow-key monitors alive during auto-scroll so user can steer anytime
         if let m = guideScrollMonitorGlobal { NSEvent.removeMonitor(m); guideScrollMonitorGlobal = nil }
         if let m = guideScrollMonitorLocal  { NSEvent.removeMonitor(m); guideScrollMonitorLocal  = nil }
         autoScrollAxis = axis
         autoScrollSign = sign
+        stitcher?.forceAxis(axis)
         startAutoScroll()
     }
 
     // MARK: - Target window/app management
 
-    /// Finds the window ID under the capture region center for targeted capture.
+    /// Finds the window ID under or overlapping the capture region.
+    /// Falls back to largest overlap area when the selection extends past window edges.
     private func resolveTargetWindow() {
-        let centerX = captureRectCG.midX
-        let centerY = captureRectCG.midY
+        let center = CGPoint(x: captureRectCG.midX, y: captureRectCG.midY)
 
         guard let windowList = CGWindowListCopyWindowInfo(
             [.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID
         ) as? [[String: Any]] else { return }
 
         let excluded = Set(excludedWindowIDs)
+        var bestOverlap: CGFloat = 0
+        var bestWinID: CGWindowID = kCGNullWindowID
+        var bestBounds: CGRect = .zero
+
         for info in windowList {
             guard let layer = info[kCGWindowLayer as String] as? Int, layer == 0,
                   let boundsDict = info[kCGWindowBounds as String] as? [String: CGFloat],
@@ -352,28 +352,44 @@ final class ScrollCaptureController {
                   !excluded.contains(CGWindowID(winID))
             else { continue }
 
-            let x = boundsDict["X"] ?? 0
-            let y = boundsDict["Y"] ?? 0
-            let w = boundsDict["Width"] ?? 0
-            let h = boundsDict["Height"] ?? 0
-            let cgRect = CGRect(x: x, y: y, width: w, height: h)
-
-            if cgRect.contains(CGPoint(x: centerX, y: centerY)) {
+            let cgRect = CGRect(
+                x: boundsDict["X"] ?? 0,
+                y: boundsDict["Y"] ?? 0,
+                width: boundsDict["Width"] ?? 0,
+                height: boundsDict["Height"] ?? 0
+            )
+            if cgRect.contains(center) {
                 targetWindowID = CGWindowID(winID)
+                targetWindowBoundsCG = cgRect
                 return
             }
+            let overlap = cgRect.intersection(captureRectCG)
+            if !overlap.isNull {
+                let area = overlap.width * overlap.height
+                if area > bestOverlap {
+                    bestOverlap = area
+                    bestWinID = CGWindowID(winID)
+                    bestBounds = cgRect
+                }
+            }
+        }
+        if bestWinID != kCGNullWindowID {
+            targetWindowID = bestWinID
+            targetWindowBoundsCG = bestBounds
         }
     }
 
     private func resolveTargetApp() {
-        let centerX = captureRectCG.midX
-        let centerY = captureRectCG.midY
+        let center = CGPoint(x: captureRectCG.midX, y: captureRectCG.midY)
 
         guard let windowList = CGWindowListCopyWindowInfo(
             [.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID
         ) as? [[String: Any]] else { return }
 
         let excluded = Set(excludedWindowIDs)
+        var bestOverlap: CGFloat = 0
+        var bestPID: pid_t = 0
+
         for info in windowList {
             guard let layer = info[kCGWindowLayer as String] as? Int, layer == 0,
                   let boundsDict = info[kCGWindowBounds as String] as? [String: CGFloat],
@@ -382,17 +398,38 @@ final class ScrollCaptureController {
                   !excluded.contains(CGWindowID(winID))
             else { continue }
 
-            let x = boundsDict["X"] ?? 0
-            let y = boundsDict["Y"] ?? 0
-            let w = boundsDict["Width"] ?? 0
-            let h = boundsDict["Height"] ?? 0
-            let cgRect = CGRect(x: x, y: y, width: w, height: h)
-
-            if cgRect.contains(CGPoint(x: centerX, y: centerY)) {
+            let cgRect = CGRect(
+                x: boundsDict["X"] ?? 0,
+                y: boundsDict["Y"] ?? 0,
+                width: boundsDict["Width"] ?? 0,
+                height: boundsDict["Height"] ?? 0
+            )
+            if cgRect.contains(center) {
                 targetAppPID = pid
                 return
             }
+            let overlap = cgRect.intersection(captureRectCG)
+            if !overlap.isNull {
+                let area = overlap.width * overlap.height
+                if area > bestOverlap {
+                    bestOverlap = area
+                    bestPID = pid
+                }
+            }
         }
+        if bestPID != 0 {
+            targetAppPID = bestPID
+        }
+    }
+
+    private func scrollCursorPointCG() -> CGPoint {
+        if !targetWindowBoundsCG.isEmpty {
+            let intersection = captureRectCG.intersection(targetWindowBoundsCG.insetBy(dx: 8, dy: 8))
+            if !intersection.isNull && intersection.width > 4 && intersection.height > 4 {
+                return CGPoint(x: intersection.midX, y: intersection.midY)
+            }
+        }
+        return CGPoint(x: captureRectCG.midX, y: captureRectCG.midY)
     }
 
     private func activateTargetApp() {
@@ -403,12 +440,11 @@ final class ScrollCaptureController {
     // MARK: - Frame capture via CGWindowListCreateImage
 
     /// Captures the screen region using CGWindowListCreateImage.
-    /// Returns a complete, compositor-finished snapshot — no stream management needed.
+    /// Uses the current display's overlay window ID (first in excludedWindowIDs)
+    /// so multi-display setups never capture the overlay tint on the target screen.
     private func captureFrame() -> CGImage? {
-        let excludeSet = Set(excludedWindowIDs)
         let listOption: CGWindowListOption = [.optionOnScreenBelowWindow]
-        let windowID = excludeSet.isEmpty ? kCGNullWindowID : (excludeSet.first ?? kCGNullWindowID)
-
+        let windowID = excludedWindowIDs.first ?? kCGNullWindowID
         let imageOption: CGWindowImageOption = [.boundsIgnoreFraming]
 
         guard let image = CGWindowListCreateImage(
@@ -484,10 +520,7 @@ final class ScrollCaptureController {
         autoScrollActive = true
         onAutoScrollStarted?()
 
-        let primaryScreenH = NSScreen.screens.first?.frame.height ?? screen.frame.height
-        let cursorX = captureRect.midX
-        let cursorY = primaryScreenH - captureRect.midY
-        CGWarpMouseCursorPosition(CGPoint(x: cursorX, y: cursorY))
+        CGWarpMouseCursorPosition(scrollCursorPointCG())
 
         activateTargetApp()
 
@@ -547,6 +580,9 @@ final class ScrollCaptureController {
                     event.post(tap: .cgSessionEventTap)
                 }
             }
+
+            // Let the target window repaint before settling
+            try? await Task.sleep(nanoseconds: 40_000_000)
 
             isCapturing = true
             let success = await captureAndCompare(automatic: true)
@@ -658,13 +694,7 @@ final class ScrollCaptureController {
             if let m = scrollMonitorLocal  { NSEvent.removeMonitor(m); scrollMonitorLocal  = nil }
             settlementTimer?.invalidate(); settlementTimer = nil
             burstTimer?.invalidate(); burstTimer = nil
-            if hasLastManualDirection {
-                autoScrollAxis = lastManualAxis
-                autoScrollSign = lastManualSign
-                startAutoScroll()
-            } else {
-                beginGuidedAutoScroll()
-            }
+            beginGuidedAutoScroll()
         }
     }
 

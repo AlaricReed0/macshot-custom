@@ -74,13 +74,16 @@ class ScrollCaptureHUDView: NSView {
     required init?(coder: NSCoder) { fatalError() }
 
     func update(stripCount: Int, pixelSize: CGSize, backingScale: CGFloat,
-                maxScrollHeight: Int = 0, autoScrolling: Bool = false) {
+                maxScrollHeight: Int = 0, autoScrolling: Bool = false,
+                awaitingGuide: Bool = false) {
         let pw = Int(pixelSize.width)
         let ph = Int(pixelSize.height)
         let ptW = Int(CGFloat(pw) / backingScale)
         let ptH = Int(CGFloat(ph) / backingScale)
 
-        if ptW > 0 && ptH > 0 {
+        if awaitingGuide {
+            infoLabel.stringValue = "请按 ↑↓←→ 或轻滑滚轮指引滚动方向"
+        } else if ptW > 0 && ptH > 0 {
             infoLabel.stringValue = "\(L("Scroll Capture"))  ·  \(ptW)×\(ptH)"
         } else {
             infoLabel.stringValue = L("Scroll Capture")

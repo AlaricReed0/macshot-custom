@@ -64,6 +64,20 @@ jobs:
           echo "KEYCHAIN_PATH=$KEYCHAIN_PATH" >> "$GITHUB_ENV"
           rm -f "$CERT_PATH"
 
+      - name: Run Unit Tests (Offline)
+        run: |
+          set -o pipefail
+          xcodebuild test \
+            -project macshot.xcodeproj \
+            -scheme macshotTests \
+            -configuration Debug \
+            -destination 'platform=macOS' \
+            -parallel-testing-enabled NO \
+            CODE_SIGNING_ALLOWED=NO \
+            SWIFT_ACTIVE_COMPILATION_CONDITIONS='$(inherited) OFFLINE' \
+            | { grep -E "Test (Suite|Case)|Executed .* tests|error:|\*\*" || true; }
+          exit ${PIPESTATUS[0]}
+
       - name: Build MacShot (Release Offline)
         run: |
           set -o pipefail

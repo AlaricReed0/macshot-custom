@@ -433,10 +433,12 @@ class OverlayWindowController {
     }
 
     func updateScrollCaptureProgress(stripCount: Int, pixelSize: CGSize,
-                                     autoScrolling: Bool = false) {
+                                     autoScrolling: Bool = false,
+                                     awaitingGuide: Bool = false) {
         overlayView?.scrollCaptureStripCount = stripCount
         overlayView?.scrollCapturePixelSize = pixelSize
         overlayView?.scrollCaptureAutoScrolling = autoScrolling
+        overlayView?.scrollCaptureGuideWaiting = awaitingGuide
         overlayView?.updateScrollCaptureHUD()
         overlayView?.needsDisplay = true
     }
