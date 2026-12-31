@@ -37,16 +37,16 @@ final class EditorCanvasTests: XCTestCase {
             let overlay = OverlayView(frame: editor.bounds)
             overlay.applySelection(editor.selectionRect)
             overlay.currentTool = .pencil
-            let press = TestKeyEvent.keyDown(characters: "a", keyCode: TestKeyEvent.Code.a)
+            let press = TestKeyEvent.keyDown(characters: "4", keyCode: 21)
 
-            ToolShortcutManager.setKey("a", for: .crop)
+            ToolShortcutManager.setKey("4", for: .crop)
             defer { ToolShortcutManager.setKey("", for: .crop) }
 
             editor.keyDown(with: press)
             XCTAssertEqual(editor.currentTool, .crop)
 
             editor.keyDown(with: TestKeyEvent.keyDown(
-                characters: "a", keyCode: TestKeyEvent.Code.a, isARepeat: true))
+                characters: "4", keyCode: 21, isARepeat: true))
             XCTAssertEqual(editor.currentTool, .crop)
 
             overlay.keyDown(with: press)

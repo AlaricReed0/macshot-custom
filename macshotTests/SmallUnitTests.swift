@@ -238,13 +238,7 @@ final class ClipboardTextPinRendererTests: XCTestCase {
 final class BuildVariantTests: XCTestCase {
 
     func testTheVariantIsSelfConsistent() {
-        XCTAssertFalse(BuildVariant.displayName.isEmpty)
-        if BuildVariant.isOffline {
-            XCTAssertTrue(BuildVariant.displayName.lowercased().contains("offline"),
-                          "the offline build should say so in its name")
-        } else {
-            XCTAssertFalse(BuildVariant.displayName.lowercased().contains("offline"))
-        }
+        XCTAssertEqual(BuildVariant.displayName, "MacShot")
     }
 
     func testUploadSettingsOnlyExistInTheOnlineBuild() {

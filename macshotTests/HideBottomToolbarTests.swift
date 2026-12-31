@@ -65,7 +65,7 @@ final class HideBottomToolbarTests: XCTestCase {
     func testTheOptionsRowStaysHiddenWhenAToolShortcutPicksATool() {
         withDefaults(settings(hidden: true)) {
             let view = makeSelectedOverlay()
-            view.keyDown(with: TestKeyEvent.keyDown(characters: "r", keyCode: 15))
+            view.keyDown(with: TestKeyEvent.keyDown(characters: "1", keyCode: 18))
             XCTAssertEqual(view.currentTool, .rectangle, "tool shortcuts still work")
             view.rebuildToolbarLayout()
             XCTAssertEqual(strip(view, .horizontal)?.isHidden, true)

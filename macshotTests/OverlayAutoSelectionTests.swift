@@ -93,7 +93,7 @@ final class OverlayAutoSelectionTests: XCTestCase {
         withDefaults(["overlayToolShortcuts": nil, "openEditorAfterSelection": false, "keepAspectRatio": false]) {
             let (view, delegate) = makeOverlay()
             drag(view, from: NSPoint(x: 20, y: 20), to: NSPoint(x: 220, y: 180))
-            view.keyDown(with: TestKeyEvent.keyDown(characters: "f", keyCode: TestKeyEvent.Code.f))
+            view.keyDown(with: TestKeyEvent.keyDown(characters: "", keyCode: 99))
             XCTAssertEqual(delegate.pinRequests, 1)
         }
     }
@@ -126,7 +126,7 @@ final class OverlayAutoSelectionTests: XCTestCase {
         withDefaults(snapOn) {
             let (view, delegate) = makeOverlay()
             view.autoOCRMode = true
-            view.keyDown(with: TestKeyEvent.keyDown(characters: "f", keyCode: TestKeyEvent.Code.f))
+            view.keyDown(with: TestKeyEvent.keyDown(characters: "", keyCode: 99))
             XCTAssertEqual(view.state, .selected)
             XCTAssertEqual(view.selectionRect, view.bounds)
             XCTAssertEqual(delegate.ocrRequests, 1, "F must run OCR instead of showing the screenshot toolbar")
@@ -172,7 +172,7 @@ final class OverlayAutoSelectionTests: XCTestCase {
         withDefaults(snapOn) {
             let (view, delegate) = makeOverlay()
             view.autoQuickSaveMode = true
-            view.keyDown(with: TestKeyEvent.keyDown(characters: "f", keyCode: TestKeyEvent.Code.f))
+            view.keyDown(with: TestKeyEvent.keyDown(characters: "", keyCode: 99))
             XCTAssertEqual(delegate.quickSaveRequests, 1)
         }
     }

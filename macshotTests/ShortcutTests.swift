@@ -223,10 +223,11 @@ final class ToolShortcutTests: XCTestCase {
     func testDefaultsAreTheDocumentedLetters() {
         withDefaults([toolsKey: nil]) {
             let expected: [ToolShortcutManager.Action: String] = [
-                .pencil: "p", .arrow: "a", .line: "l", .rectangle: "r", .ellipse: "o",
-                .marker: "m", .text: "t", .number: "n", .censor: "b", .highlight: "h",
-                .colorSampler: "i", .stamp: "g", .adjustSelection: "s", .moveSelection: " ",
-                .openInEditor: "e", .pin: "f",
+                .rectangle: "1", .ellipse: "2", .line: "3", .arrow: "4", .pencil: "5",
+                .censor: "6", .text: "7", .number: "8", .highlight: "9",
+                .pin: "F3", .ocr: "o", .scrollCapture: "s",
+                .marker: "m", .colorSampler: "i", .stamp: "g",
+                .moveSelection: " ", .openInEditor: "e",
             ]
             for (action, key) in expected {
                 XCTAssertEqual(ToolShortcutManager.key(for: action), key, "default for \(action.rawValue)")
@@ -278,7 +279,7 @@ final class ToolShortcutTests: XCTestCase {
     func testDisplayStringsNameTheSpaceKey() {
         withDefaults([toolsKey: nil]) {
             XCTAssertEqual(ToolShortcutManager.displayString(for: .moveSelection), L("Space"))
-            XCTAssertEqual(ToolShortcutManager.displayString(for: .pencil), "P")
+            XCTAssertEqual(ToolShortcutManager.displayString(for: .pencil), "5")
         }
     }
 

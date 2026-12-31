@@ -212,13 +212,13 @@ final class PinPlacementTests: XCTestCase {
 
     func testPreferenceDefaultsToScreenCenter() {
         withDefaults([PinPlacement.userDefaultsKey: nil]) {
-            XCTAssertEqual(PinPlacement.current, .screenCenter)
+            XCTAssertEqual(PinPlacement.current, .captureLocation)
         }
         withDefaults([PinPlacement.userDefaultsKey: 7]) {
-            XCTAssertEqual(PinPlacement.current, .screenCenter)
-        }
-        withDefaults([PinPlacement.userDefaultsKey: PinPlacement.captureLocation.rawValue]) {
             XCTAssertEqual(PinPlacement.current, .captureLocation)
+        }
+        withDefaults([PinPlacement.userDefaultsKey: PinPlacement.screenCenter.rawValue]) {
+            XCTAssertEqual(PinPlacement.current, .screenCenter)
         }
     }
 }
