@@ -126,7 +126,7 @@ final class OverlayAutoSelectionTests: XCTestCase {
         withDefaults(snapOn) {
             let (view, delegate) = makeOverlay()
             view.autoOCRMode = true
-            view.keyDown(with: TestKeyEvent.keyDown(characters: "", keyCode: 99))
+            view.keyDown(with: TestKeyEvent.keyDown(characters: "f", keyCode: TestKeyEvent.Code.f))
             XCTAssertEqual(view.state, .selected)
             XCTAssertEqual(view.selectionRect, view.bounds)
             XCTAssertEqual(delegate.ocrRequests, 1, "F must run OCR instead of showing the screenshot toolbar")
@@ -172,7 +172,7 @@ final class OverlayAutoSelectionTests: XCTestCase {
         withDefaults(snapOn) {
             let (view, delegate) = makeOverlay()
             view.autoQuickSaveMode = true
-            view.keyDown(with: TestKeyEvent.keyDown(characters: "", keyCode: 99))
+            view.keyDown(with: TestKeyEvent.keyDown(characters: "f", keyCode: TestKeyEvent.Code.f))
             XCTAssertEqual(delegate.quickSaveRequests, 1)
         }
     }
