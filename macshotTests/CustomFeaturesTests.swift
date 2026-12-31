@@ -79,16 +79,16 @@ final class CustomFeaturesTests: XCTestCase {
         cg.setFillColor(CGColor(red: 1, green: 1, blue: 1, alpha: 1))
         cg.fill(CGRect(x: 0, y: 0, width: width, height: height))
 
-        // Top section: right-side bars only (left side empty, top-left rows 42..510)
+        // Top section: right-side bars with distinct widths (left side empty)
         cg.setFillColor(CGColor(red: 0, green: 0, blue: 0, alpha: 1))
         for i in 0..<10 {
-            let y = height - 60 - i * 50
-            cg.fill(CGRect(x: 240, y: y, width: 200, height: 18))
+            let w = 120 + (i * 29) % 110
+            cg.fill(CGRect(x: 240, y: height - 60 - i * 50, width: w, height: 18))
         }
-        // Bottom section: full-width bars starting at x=24 (must NOT be erased by sideFill)
+        // Bottom section: full-width bars starting at x=24 with distinct widths (must NOT be erased)
         for i in 0..<12 {
-            let y = height - 620 - i * 44
-            cg.fill(CGRect(x: 24, y: y, width: 420, height: 18))
+            let w = 260 + (i * 37) % 170
+            cg.fill(CGRect(x: 24, y: height - 620 - i * 44, width: w, height: 18))
         }
         guard let world = cg.makeImage(),
               let first = world.cropping(to: CGRect(x: 0, y: 0, width: width, height: 420)) else {
@@ -106,7 +106,7 @@ final class CustomFeaturesTests: XCTestCase {
         let rep = NSBitmapImageRep(cgImage: out)
         guard let data = rep.bitmapData else { return XCTFail("No bitmap data") }
         var darkOnLeft = 0
-        for row in 600..<out.height {
+        for row in 0..<out.height {
             for col in 24..<180 {
                 if data[row * rep.bytesPerRow + col * 4] < 128 { darkOnLeft += 1 }
             }
