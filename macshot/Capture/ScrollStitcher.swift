@@ -403,7 +403,7 @@ final class ScrollStitcher {
             let previous = sideScores[x]
             sideScores[x] = 0.5 * previous + (fixedNow[x] ? 0.5 : -0.5)
             fill[x] = fixedNow[x] && (diverging[x] || (strict ? previous > 0.2 : previous > -0.6))
-            carry[x] = fixedNow[x] ? !fill[x] : (!strict && previous > 0.7)
+            carry[x] = false
         }
         func runs(_ flags: [Bool]) -> [Range<Int>] {
             var ranges: [Range<Int>] = []

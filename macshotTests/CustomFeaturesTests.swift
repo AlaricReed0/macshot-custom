@@ -108,7 +108,8 @@ final class CustomFeaturesTests: XCTestCase {
         var darkOnLeft = 0
         for row in 0..<out.height {
             for col in 24..<180 {
-                if data[row * rep.bytesPerRow + col * 4] < 128 { darkOnLeft += 1 }
+                let g = data[row * rep.bytesPerRow + col * 4 + 1]
+                if g < 128 { darkOnLeft += 1 }
             }
         }
         XCTAssertGreaterThan(darkOnLeft, 500, "Left-aligned content must not be erased by sideFill")
